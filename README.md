@@ -24,8 +24,8 @@ Then visit <http://localhost:8765>.
 
 - Every car has a position on the grid and a **momentum**: the move it made on
   its last turn.
-- On your turn you change your momentum by one square in any of the 8
-  directions. Your car then moves by the new momentum. Speed builds up slowly
+- On your turn you change your momentum by one step: any of the 8
+  directions on squared paper, or any of the 6 on hexagon paper. Your car then moves by the new momentum. Speed builds up slowly
   and takes just as long to shed, so brake before the corner, not in it.
 - **Turns are simultaneous.** Each player picks in secret, then all cars move
   at once.
@@ -45,6 +45,12 @@ Then visit <http://localhost:8765>.
 - Each damage point lowers your top speed by 1 for the rest of the race, down
   to a minimum of 2.
 
+### Hexagon paper
+
+On hexagon paper cars sit in the middle of the hexagons. Speed is counted in
+hexagon steps, so all six directions cost the same; on squared paper a
+diagonal step covers more ground than a straight one for the same speed.
+
 ## Setup options
 
 | Option | What it does |
@@ -52,7 +58,8 @@ Then visit <http://localhost:8765>.
 | Course | Four built-in courses, plus any you have drawn |
 | Drivers | 1–6 cars; each can be a human or a bot |
 | Laps | 1, 2 or 3 |
-| Top speed | 4–8 squares per turn. 6 is standard, lower is easier, higher is harder |
+| Top speed | 4–8 steps per turn. 6 is standard, lower is easier, higher is harder |
+| Paper | Squares (8 directions) or hexagons (6 directions). Every course works on both |
 | Allow coasting | Adds a ninth option: keep your momentum unchanged |
 | Training wheels | Marks the moves that would hit a wall with a red cross |
 
@@ -61,7 +68,8 @@ Then visit <http://localhost:8765>.
 - **Mouse or touch:** click or tap one of the circles around your car. The
   dashed line shows where you would end up with no change.
 - **Keyboard:** `Q W E / A D / Z X C`, or the numpad, laid out like the
-  circles. `S` or `5` coasts when coasting is allowed.
+  circles. `S` or `5` coasts when coasting is allowed. On hexagon paper the
+  six directions are `Q E / A D / Z C` (numpad `7 9 / 4 6 / 1 3`).
 - **Esc** or the **☰** button opens the pause menu: resume, redo this round's
   picks, restart, or exit to setup.
 - **Small screens:** the view zooms in on the car whose turn it is. Use
