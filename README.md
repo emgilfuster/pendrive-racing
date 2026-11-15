@@ -1,6 +1,6 @@
 # Notebook Racing
 
-A turn-based car race for 1–6 players, drawn in blue pen on a sheet of squared
+A turn-based car race for 1 to 6 players, drawn in blue pen on a sheet of squared
 notebook paper. It is the classic school game (also known as Racetrack or
 Vector Rally) for the browser, with bots and a course editor.
 
