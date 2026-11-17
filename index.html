@@ -93,16 +93,17 @@ const esc = s => String(s).replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>'
 const cheb = (x, y) => Math.max(Math.abs(x), Math.abs(y));
 /* The lattice. Cars live on integer lattice coordinates (a,b); wx/wy turn them into page coordinates.
    Squares: 8 neighbours, speed = larger of |a|,|b|. Hexagons: 6 neighbours, rows 0.866 apart and
-   shifted half a step each, speed = number of hexagon steps. */
+   shifted half a step each, speed = number of hexagon steps. cfg.cell scales the whole lattice
+   (bigger cells = longer moves on the same course). */
 const HH = Math.sqrt(3) / 2;
-const wx = (a, b) => cfg.hex ? a + b * 0.5 : a;
-const wy = (a, b) => cfg.hex ? b * HH : b;
+const wx = (a, b) => (cfg.hex ? a + b * 0.5 : a) * cfg.cell;
+const wy = (a, b) => (cfg.hex ? b * HH : b) * cfg.cell;
 const LP = o => ({ x:wx(o.x, o.y), y:wy(o.x, o.y) });
 const spd = (a, b) => cfg.hex ? Math.max(Math.abs(a), Math.abs(b), Math.abs(a + b)) : cheb(a, b);
 const SQ_STEPS = [[-1,-1],[0,-1],[1,-1],[-1,0],[1,0],[-1,1],[0,1],[1,1]], HEX_STEPS = [[0,-1],[1,-1],[-1,0],[1,0],[-1,1],[0,1]];
 const steps = () => cfg.hex ? HEX_STEPS : SQ_STEPS;
 const moveSteps = () => cfg.coast ? steps().concat([[0, 0]]) : steps();
-const toLat = (x, y) => { if (!cfg.hex) return [Math.round(x), Math.round(y)]; const b = Math.round(y / HH); return [Math.round(x - b * 0.5), b]; };
+const toLat = (x, y) => { x /= cfg.cell; y /= cfg.cell; if (!cfg.hex) return [Math.round(x), Math.round(y)]; const b = Math.round(y / HH); return [Math.round(x - b * 0.5), b]; };
 
 function rng(seed) { let a = seed >>> 0; return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
 function hash(str) { let h = 2166136261; for (const ch of str) { h ^= ch.charCodeAt(0); h = Math.imul(h, 16777619); } return h >>> 0; }
@@ -171,7 +172,7 @@ function makeTrack(def) {
     if (x < 1 || x > W - 1 || y < 1 || y > H - 1 || !T.onRoad(x, y)) continue;
     ok[b * LS + a + LO] = 1; T.sites.push({ x, y });
     const s = T.project(x, y), pb = s > L / 2 ? s - L : s;
-    if (pb <= -0.6 && pb >= -6) T.grid.push({ x:a, y:b, b:pb });
+    if (pb <= -0.6 && pb >= -Math.min(L / 3, 8 * cfg.cell)) T.grid.push({ x:a, y:b, b:pb });
   }
   T.grid.sort((a, b) => b.b - a.b);
   T.grid = T.grid.slice(0, 6);
@@ -191,7 +192,7 @@ function makeTrack(def) {
 }
 
 /* ============================================================ state */
-const cfg = { course:0, n:2, laps:1, top:MAXV, hex:false, bots:[false,false,false,false,false,false], coast:false, hints:false, names:COLORS.map(c => c.name) };
+const cfg = { course:0, n:2, laps:1, top:MAXV, hex:false, cell:1, seq:false, bots:[false,false,false,false,false,false], coast:false, hints:false, names:COLORS.map(c => c.name) };
 let mode = 'setup';           // setup | race | editor
 let track = makeTrack(allCourses()[0]);
 let cars = [], round = 1, phase = 'pick', queue = [], qi = 0, cands = [], hover = null, results = [], marks = [], raceId = 0, animU = null, note = '';
@@ -240,16 +241,16 @@ function drawPaper(g) {
   g.strokeStyle = 'rgba(120,160,210,0.38)'; g.lineWidth = 0.035;
   if (cfg.hex) {                       // honeycomb paper: one hexagon around every lattice site
     g.save(); g.beginPath(); g.rect(0, 0, W, H); g.clip(); g.beginPath();
-    const r = 1 / Math.sqrt(3);
-    for (let b = -1; b <= Math.ceil(H / HH) + 1; b++) for (let a = -Math.ceil(b / 2) - 2; a <= W + 2 - Math.floor(b / 2); a++) {
-      const x = a + b * 0.5, y = b * HH;
-      g.moveTo(x + 0.5, y + r / 2); g.lineTo(x + 0.5, y - r / 2); g.lineTo(x, y - r); g.lineTo(x - 0.5, y - r / 2);
+    const G = cfg.cell, r = G / Math.sqrt(3);
+    for (let b = -1; b <= Math.ceil(H / HH / G) + 1; b++) for (let a = -Math.ceil(b / 2) - 2; a <= W / G + 2 - Math.floor(b / 2); a++) {
+      const x = wx(a, b), y = wy(a, b);
+      g.moveTo(x + G / 2, y + r / 2); g.lineTo(x + G / 2, y - r / 2); g.lineTo(x, y - r); g.lineTo(x - G / 2, y - r / 2);
     }
     g.stroke(); g.restore();
   } else {
     g.beginPath();
-    for (let x = 0; x <= W; x++) { g.moveTo(x, 0); g.lineTo(x, H); }
-    for (let y = 0; y <= H; y++) { g.moveTo(0, y); g.lineTo(W, y); }
+    for (let x = 0; x <= W; x += cfg.cell) { g.moveTo(x, 0); g.lineTo(x, H); }
+    for (let y = 0; y <= H; y += cfg.cell) { g.moveTo(0, y); g.lineTo(W, y); }
     g.stroke();
   }
   g.strokeStyle = 'rgba(220,80,90,0.5)'; g.lineWidth = 0.06; g.beginPath(); g.moveTo(3, 0); g.lineTo(3, H); g.stroke();
@@ -343,7 +344,7 @@ function carPos(c) {
 
 function wantCam() {
   if (mode === 'race' && needZoom && phase === 'pick' && !overview && queue[qi]) {
-    const c = queue[qi], p = LP(c), vx = wx(c.mx, c.my), vy = wy(c.mx, c.my), cell = Math.max(fit, Math.min(24, cw / (Math.abs(vx) + 6), ch / (Math.abs(vy) + 6)));
+    const c = queue[qi], p = LP(c), vx = wx(c.mx, c.my), vy = wy(c.mx, c.my), G = cfg.cell, cell = Math.max(fit, Math.min(24 / Math.sqrt(G), cw / (Math.abs(vx) + 6 * G), ch / (Math.abs(vy) + 6 * G)));
     return { x:p.x + vx / 2, y:p.y + vy / 2, s:cell * dpr };
   }
   return { x:W / 2, y:H / 2, s:fit * dpr };
@@ -393,7 +394,7 @@ function draw() {
         const hv = hover === o;
         if (hv) { g.globalAlpha = 0.6; g.lineWidth = 0.09; g.beginPath(); g.moveTo(cp.x, cp.y); g.lineTo(o.X, o.Y); g.stroke(); }
         g.globalAlpha = 1; g.lineWidth = 0.09;
-        g.beginPath(); g.arc(o.px, o.py, 0.3, 0, 7); g.fillStyle = hv ? col : '#fdfcf7'; g.fill(); g.stroke();
+        g.beginPath(); g.arc(o.px, o.py, 0.2 + 0.1 * cfg.cell, 0, 7); g.fillStyle = hv ? col : '#fdfcf7'; g.fill(); g.stroke();
         if (cfg.hints && o.bad) { g.strokeStyle = '#c0392b'; g.beginPath(); g.moveTo(o.px - 0.16, o.py - 0.16); g.lineTo(o.px + 0.16, o.py + 0.16); g.moveTo(o.px + 0.16, o.py - 0.16); g.lineTo(o.px - 0.16, o.py + 0.16); g.stroke(); g.strokeStyle = col; }
       }
     }
@@ -413,7 +414,7 @@ function resize() {
   dpr = window.devicePixelRatio || 1;
   cv.width = Math.max(1, Math.round(cw * dpr)); cv.height = Math.max(1, Math.round(ch * dpr));
   fit = Math.max(3, Math.min((cw - 20) / W, (ch - 20) / H));       // css px per square when the whole page is shown
-  needZoom = mode === 'race' && fit < (matchMedia('(pointer:coarse)').matches ? 18 : 11);                           // small screen: zoom in on whoever is picking
+  needZoom = mode === 'race' && fit * Math.sqrt(cfg.cell) < (matchMedia('(pointer:coarse)').matches ? 18 : 11);                           // small screen: zoom in on whoever is picking
   staticK = Math.min(48, Math.max(8, fit * dpr, needZoom ? 30 * dpr : 0));
   cam = null; buildStatic(); draw();
 }
@@ -488,7 +489,7 @@ function botPick(c) {
       const nx = vx + dx, ny = vy + dy; let v;
       if (spd(nx, ny) > cap) continue;
       if (!nx && !ny) v = val(x, y, 0, 0, s, d - 1);
-      else { if (!segOk(x, y, nx, ny)) continue; v = val(x + nx, y + ny, nx, ny, s + track.projNear(wx(x + nx, y + ny), wy(x + nx, y + ny), s, 5 + spd(nx, ny)), d - 1); }
+      else { if (!segOk(x, y, nx, ny)) continue; v = val(x + nx, y + ny, nx, ny, s + track.projNear(wx(x + nx, y + ny), wy(x + nx, y + ny), s, 5 + spd(nx, ny) * cfg.cell), d - 1); }
       if (v > best) best = v;
     }
     memo.set(key, best); return best;
@@ -498,10 +499,10 @@ function botPick(c) {
   for (const o of opts) {
     if (o.bad) continue;
     // never drive into a parked car, or where a bot that already chose is going
-    if (others.some(k => (k.repair > 0 && k.x === o.x && k.y === o.y) || (k.bot && k.pick && k.x + k.pick.x === o.x && k.y + k.pick.y === o.y))) continue;
-    let v = o.mx || o.my ? val(o.x, o.y, o.mx, o.my, c.s + track.projNear(o.X, o.Y, c.s, 5 + spd(o.mx, o.my)), DEPTH - 1) : val(c.x, c.y, 0, 0, c.s, DEPTH - 1);
+    if (others.some(k => cfg.seq ? k.x === o.x && k.y === o.y : (k.repair > 0 && k.x === o.x && k.y === o.y) || (k.bot && k.pick && k.x + k.pick.x === o.x && k.y + k.pick.y === o.y))) continue;
+    let v = o.mx || o.my ? val(o.x, o.y, o.mx, o.my, c.s + track.projNear(o.X, o.Y, c.s, 5 + spd(o.mx, o.my) * cfg.cell), DEPTH - 1) : val(c.x, c.y, 0, 0, c.s, DEPTH - 1);
     // be a bit wary of squares a human could also reach this turn
-    for (const k of others) if (!k.bot && k.repair === 0 && spd(o.x - k.x - k.mx, o.y - k.y - k.my) <= 1) v -= 1;
+    for (const k of others) if ((cfg.seq ? !k.pick : !k.bot) && k.repair === 0 && spd(o.x - k.x - k.mx, o.y - k.y - k.my) <= 1) v -= 1;
     v += Math.random() * 0.3;
     if (v > bv) { bv = v; best = o; }
   }
@@ -510,10 +511,24 @@ function botPick(c) {
   return opts.filter(o => !o.bad).sort(slow)[0] || opts.sort(slow)[0];
 }
 function nextPicker() {
+  if (cfg.seq) {                          // one by one: each pick is driven straight away
+    hover = null; overview = false;
+    if (qi >= queue.length) { endRound(); return; }
+    const c = queue[qi];
+    if (c.bot) { const o = botPick(c); c.pick = { x:o.mx, y:o.my }; qi++; resolve([c]); }
+    else { cands = candsFor(c); renderSide(); draw(); }
+    return;
+  }
   while (qi < queue.length && queue[qi].bot) { const c = queue[qi], o = botPick(c); c.pick = { x:o.mx, y:o.my }; qi++; }
   hover = null; overview = false;
   if (qi < queue.length) { cands = candsFor(queue[qi]); renderSide(); draw(); }
-  else resolve();
+  else resolve(cars.filter(c => !c.finished && c.pick));
+}
+function afterMoves() {
+  if (!cfg.seq) { endRound(); return; }
+  if (menuOpen) { waiting = 'seq'; renderSide(); draw(); return; }      // paused mid-round
+  if (cars.every(c => c.finished)) { endRound(); return; }
+  phase = 'pick'; nextPicker();
 }
 
 function startRace() {
@@ -533,6 +548,7 @@ function beginRound() {
   hover = null; cars.forEach(c => c.pick = null);
   if (cars.every(c => c.finished)) { phase = 'over'; menuOpen = true; renderSide(); draw(); return; }
   queue = cars.filter(c => !c.finished && c.repair === 0);
+  for (let i = queue.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [queue[i], queue[j]] = [queue[j], queue[i]]; }
   if (!queue.length) { phase = 'wait'; const id = raceId; setTimeout(() => { if (id === raceId) endRound(); }, 900); }
   else { phase = 'pick'; qi = 0; nextPicker(); return; }
   renderSide(); draw();
@@ -545,15 +561,16 @@ function endRound() {
 
 function choose(o) {
   if (mode !== 'race' || phase !== 'pick') return;
-  queue[qi].pick = { x:o.mx, y:o.my };
-  qi++; nextPicker();
+  const c = queue[qi]; c.pick = { x:o.mx, y:o.my };
+  qi++;
+  if (cfg.seq) resolve([c]); else nextPicker();
 }
 
-function resolve() {
+function resolve(movers) {
   phase = 'anim';
   const live = cars.filter(c => !c.finished);
   for (const c of live) { c.from = { x:c.x, y:c.y }; c.dest = { x:c.x, y:c.y }; c.crash = null; c.hit = null; c.moved = false; }
-  for (const c of live) if (c.pick) {
+  for (const c of movers) {
     const r = tracePath(c, c.pick);
     c.dest = { x:r.x, y:r.y }; c.moved = true; c.spd = spd(c.pick.x, c.pick.y);
     if (r.crashed) { c.crash = 'wall'; c.hit = r.hit; }
@@ -570,10 +587,10 @@ function resolve() {
     }
   }
   renderSide();
-  const id = raceId, t0 = performance.now() + (needZoom ? 350 : 0);   // give the camera time to pull back
+  const id = raceId, t0 = performance.now() + (needZoom && !cfg.seq ? 350 : 0), dur = cfg.seq ? 450 : 700;   // give the camera time to pull back
   (function frame(now) {
     if (id !== raceId) return;
-    animU = Math.max(0, Math.min(1, (now - t0) / 700)); draw();
+    animU = Math.max(0, Math.min(1, (now - t0) / dur)); draw();
     if (animU < 1) requestAnimationFrame(frame); else { animU = null; applyMoves(); }
   })(t0);
 }
@@ -589,13 +606,13 @@ function applyMoves() {
       c.mx = c.my = 0; c.damage++; c.repair = Math.ceil(c.spd / 2); c.justCrashed = true;
       marks.push({ x:c.hit.x, y:c.hit.y, i:c.i });
     } else { c.mx = c.pick.x; c.my = c.pick.y; }
-    const s2 = track.project(np.x, np.y, c.s, 10 + c.spd);
+    const s2 = track.project(np.x, np.y, c.s, 10 + c.spd * cfg.cell);
     let ds = s2 - c.s; if (ds > track.L / 2) ds -= track.L; if (ds < -track.L / 2) ds += track.L;
     c.cum += ds; c.s = s2; c.moved = false;
     if (!c.crash && c.cum >= target) { c.finished = { round, t:old >= target ? 0 : (target - old) / (c.cum - old) }; done.push(c); }
   }
   done.sort((a, b) => a.finished.t - b.finished.t).forEach(c => { results.push(c); c.finished.place = results.length; });
-  endRound();
+  afterMoves();
 }
 
 /* ============================================================ sidebar */
@@ -614,10 +631,12 @@ function renderSide() {
     h += `<h2>&nbsp;</h2><h2>Laps</h2><div class="row">${[1,2,3].map(n => `<button class="${cfg.laps === n ? 'on' : ''}" data-act="laps" data-i="${n}">${n}</button>`).join('')}</div>`;
     h += `<h2>Top speed <span class="muted">${cfg.top < 6 ? 'easy' : cfg.top > 6 ? 'hard' : 'standard'}</span></h2><div class="row">${[4,5,6,7,8].map(n => `<button class="${cfg.top === n ? 'on' : ''}" data-act="top" data-i="${n}">${n}</button>`).join('')}</div>`;
     h += `<h2>Paper</h2><div class="row"><button class="${cfg.hex ? '' : 'on'}" data-act="paper" data-i="0">squares</button><button class="${cfg.hex ? 'on' : ''}" data-act="paper" data-i="1">hexagons</button></div>`;
+    h += `<h2>Cell size <span class="muted">${cfg.cell > 1 ? 'faster race' : 'standard'}</span></h2><div class="row">${[1,1.5,2].map(n => `<button class="${cfg.cell === n ? 'on' : ''}" data-act="cell" data-i="${n}">${n}×</button>`).join('')}</div>`;
+    h += `<h2>Turns</h2><div class="row"><button class="${cfg.seq ? '' : 'on'}" data-act="seq" data-i="0">all at once</button><button class="${cfg.seq ? 'on' : ''}" data-act="seq" data-i="1">one by one</button></div>`;
     h += `<div><label><input type="checkbox" data-opt="coast" ${cfg.coast ? 'checked' : ''}> allow coasting (no change)</label></div>`;
     h += `<div><label><input type="checkbox" data-opt="hints" ${cfg.hints ? 'checked' : ''}> training wheels (mark crashes)</label></div>`;
     h += `<button class="big" data-act="go">Start race!</button>`;
-    h += `<p class="muted" style="line-height:17px;margin-top:20px">Each turn your car repeats its last move, shifted by one step in any direction (8 on squares, 6 on hexagons). Everyone picks in secret, then all cars move at once.<br>Hit the edge, or land on the same square as another car, and you stop dead, sit in the pits (longer the faster you were going) and lose 1 top speed for the rest of the race.</p>`;
+    h += `<p class="muted" style="line-height:17px;margin-top:20px">Each turn your car repeats its last move, shifted by one step in any direction (8 on squares, 6 on hexagons). ${cfg.seq ? 'Cars move one at a time, in a new random order every round.' : 'Everyone picks in secret, then all cars move at once.'}<br>Hit the edge, or land on the same square as another car, and you stop dead, sit in the pits (longer the faster you were going) and lose 1 top speed for the rest of the race.</p>`;
     side.innerHTML = h; hud.innerHTML = '';
   } else if (mode === 'race') {
     const cur = phase === 'pick' ? queue[qi] : null;
@@ -643,7 +662,7 @@ function renderSide() {
       m += `<button class="on" data-act="go">race again</button><button data-act="resume">look at the page</button><button data-act="quit">back to setup</button></div>`;
     } else {
       m = `<div class="card"><h2>Paused · round ${round}</h2><button class="on" data-act="resume">resume</button>`;
-      if (phase === 'pick' && queue.slice(0, qi).some(c => !c.bot)) m += `<button data-act="redo">redo this round's picks</button>`;
+      if (!cfg.seq && phase === 'pick' && queue.slice(0, qi).some(c => !c.bot)) m += `<button data-act="redo">redo this round's picks</button>`;
       m += `<button data-act="go">restart race</button><button data-act="quit">exit to setup</button>`;
       m += `<p class="muted" style="line-height:17px">Tap or click a circle to move there. Keys: ${cfg.hex ? 'Q E' : 'Q W E'} / A ${cfg.coast ? 'S ' : ''}D / ${cfg.hex ? 'Z C' : 'Z X C'} or the numpad. The dashed line shows where you end up with no change. Esc opens this menu.</p></div>`;
     }
@@ -660,7 +679,7 @@ function renderSide() {
 }
 function toggleMenu(open) {
   menuOpen = open;
-  if (!open && waiting) { waiting = false; beginRound(); return; }
+  if (!open && waiting) { const w = waiting; waiting = false; if (w === 'seq') afterMoves(); else beginRound(); return; }
   renderSide(); draw();
 }
 
@@ -675,6 +694,8 @@ document.addEventListener('click', e => {
   else if (act === 'laps') cfg.laps = i;
   else if (act === 'top') cfg.top = i;
   else if (act === 'paper') { cfg.hex = !!i; selectCourse(cfg.course); }
+  else if (act === 'cell') { cfg.cell = i; selectCourse(cfg.course); }
+  else if (act === 'seq') cfg.seq = !!i;
   else if (act === 'go') { startRace(); return; }
   else if (act === 'menu') { toggleMenu(!menuOpen); return; }
   else if (act === 'resume') { toggleMenu(false); return; }
@@ -733,7 +754,7 @@ function finishStroke() {
 /* ============================================================ input */
 function evPos(e) { const r = cv.getBoundingClientRect(), q = cv.width / r.width; return { x:((e.clientX - r.left) * q - cv.width / 2) / cam.s + cam.x, y:((e.clientY - r.top) * q - cv.height / 2) / cam.s + cam.y }; }
 const clampP = p => ({ x:Math.min(W - 4.5, Math.max(7, p.x)), y:Math.min(H - 4.5, Math.max(7.5, p.y)) });
-function nearCand(p) { let best = null, bd = 0.75; for (const o of cands) { const d = Math.hypot(o.px - p.x, o.py - p.y); if (d < bd) { bd = d; best = o; } } return best; }
+function nearCand(p) { let best = null, bd = 0.75 * cfg.cell; for (const o of cands) { const d = Math.hypot(o.px - p.x, o.py - p.y); if (d < bd) { bd = d; best = o; } } return best; }
 
 cv.addEventListener('pointerdown', e => {
   const p = evPos(e);

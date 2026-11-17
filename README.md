@@ -27,8 +27,10 @@ Then visit <http://localhost:8765>.
 - On your turn you change your momentum by one step: any of the 8
   directions on squared paper, or any of the 6 on hexagon paper. Your car then moves by the new momentum. Speed builds up slowly
   and takes just as long to shed, so brake before the corner, not in it.
-- **Turns are simultaneous.** Each player picks in secret, then all cars move
-  at once.
+- **Turns are simultaneous** by default. Each player picks in secret, then all
+  cars move at once. With **one by one** turns, each car moves as soon as its
+  driver picks, so later drivers see where the earlier ones went.
+- The order in which drivers pick is shuffled every round.
 - A race is 1, 2 or 3 laps. You must cross the finish line on a clean move.
   If several cars cross in the same turn, the one that crossed earliest within
   the move wins.
@@ -60,6 +62,8 @@ diagonal step covers more ground than a straight one for the same speed.
 | Laps | 1, 2 or 3 |
 | Top speed | 4–8 steps per turn. 6 is standard, lower is easier, higher is harder |
 | Paper | Squares (8 directions) or hexagons (6 directions). Every course works on both |
+| Cell size | 1×, 1.5× or 2×. Bigger cells make every step longer on the same course, so races are shorter. Top speed counts cells |
+| Turns | All at once (secret picks) or one by one (in a random order each round) |
 | Allow coasting | Adds a ninth option: keep your momentum unchanged |
 | Training wheels | Marks the moves that would hit a wall with a red cross |
 
