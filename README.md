@@ -48,11 +48,27 @@ Then visit <http://localhost:8765>.
 - Each damage point lowers your top speed by 1 for the rest of the race, down
   to a minimum of 2.
 
-### Hexagon paper
+### Papers and tiles
 
-On hexagon paper cars sit in the middle of the hexagons. Speed is counted in
-hexagon steps, so all six directions cost the same; on squared paper a
-diagonal step covers more ground than a straight one for the same speed.
+The game runs on five kinds of paper: squares, hexagons, Penrose rhombs,
+Penrose kites & darts, and the "hat" (the 2023 aperiodic monotile, or
+"einstein"). The last three never repeat. The same rule works on all of them:
+
+- Your car sits in a tile (on squared paper, on a line crossing).
+- Your **velocity** is the arrow from the tile you came from to the tile you
+  are on.
+- Each turn you aim at the tile under the tip of that arrow (on the tiling
+  papers it is outlined). Your options are every tile touching it, along an
+  edge or only at a corner.
+
+On squares and hexagons this is exactly the classic rule. On the tiling papers
+velocity is no longer a whole number of steps, so the speed shown can be
+something like 2.4.
+
+**Speed** is the length of the velocity arrow, measured in tile spacings
+(squares: one square; tiling papers: scaled so the average tile is as big as
+one square). Top speed and crash penalties use this length. On squared paper
+a diagonal step therefore counts as about 1.4.
 
 ## Setup options
 
@@ -62,7 +78,7 @@ diagonal step covers more ground than a straight one for the same speed.
 | Drivers | 1–6 cars; each can be a human or a bot |
 | Laps | 1, 2 or 3 |
 | Top speed | 4–8 steps per turn. 6 is standard, lower is easier, higher is harder |
-| Paper | Squares (8 directions) or hexagons (6 directions). Every course works on both |
+| Paper | Squares, hexagons, Penrose rhombs, kites & darts, or hats. Every course works on all of them |
 | Cell size | 1×, 1.5× or 2×. Bigger cells make every step longer on the same course, so races are shorter. Top speed counts cells |
 | Turns | All at once (secret picks) or one by one (in a random order each round) |
 | Allow coasting | Adds a ninth option: keep your momentum unchanged |
@@ -79,9 +95,10 @@ Moves that would hit a wall are always marked with a red cross.
   again to go. Or use the **move pad** in the corner: its buttons are laid out
   like the circles around your car. Tap one to select, tap it again or press
   "go" to drive.
-- **Keyboard:** `Q W E / A D / Z X C`, or the numpad, laid out like the
-  circles. `S` or `5` coasts when coasting is allowed. On hexagon paper the
-  six directions are `Q E / A D / Z C` (numpad `7 9 / 4 6 / 1 3`).
+- **Keyboard:** each circle shows its key. Keys follow the direction of the
+  option: `Q W E / A D / Z X C` like a compass, `S` coasts. The numpad works
+  too. On the tiling papers some options get extra letters (`R`, `F`, ...)
+  when there are more than eight.
 - **Zoom and look around:** pinch or drag with your fingers, or on a laptop
   use trackpad pinch / ctrl+scroll to zoom and scroll or drag to move. The
   `−` `+` buttons zoom, `map` shows the whole page, and `⌖` goes back to
@@ -159,6 +176,13 @@ up. Keep in mind:
   them answers, the game says so.
 - Anyone who knew the 4-letter code could read the game's messages (names and
   moves). Don't type anything private into the name field.
+
+## Credits
+
+The hat tiling is built with the metatile substitution from Smith, Myers,
+Kaplan and Goodman-Strauss, "An aperiodic monotile" (2023). The code is ported
+from Craig S. Kaplan's [hatviz](https://github.com/isohedral/hatviz)
+(BSD 3-Clause licence, Copyright (c) 2023 Craig S. Kaplan).
 
 ## Files
 

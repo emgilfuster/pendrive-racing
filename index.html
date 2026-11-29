@@ -101,20 +101,206 @@ const $ = s => document.querySelector(s);
 const cv = $('#cv'), ctx = cv.getContext('2d');
 const staticCv = document.createElement('canvas');
 const esc = s => String(s).replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
-const cheb = (x, y) => Math.max(Math.abs(x), Math.abs(y));
-/* The lattice. Cars live on integer lattice coordinates (a,b); wx/wy turn them into page coordinates.
-   Squares: 8 neighbours, speed = larger of |a|,|b|. Hexagons: 6 neighbours, rows 0.866 apart and
-   shifted half a step each, speed = number of hexagon steps. cfg.cell scales the whole lattice
-   (bigger cells = longer moves on the same course). */
-const HH = Math.sqrt(3) / 2;
-const wx = (a, b) => (cfg.hex ? a + b * 0.5 : a) * cfg.cell;
-const wy = (a, b) => (cfg.hex ? b * HH : b) * cfg.cell;
-const LP = o => ({ x:wx(o.x, o.y), y:wy(o.x, o.y) });
-const spd = (a, b) => cfg.hex ? Math.max(Math.abs(a), Math.abs(b), Math.abs(a + b)) : cheb(a, b);
-const SQ_STEPS = [[-1,-1],[0,-1],[1,-1],[-1,0],[1,0],[-1,1],[0,1],[1,1]], HEX_STEPS = [[0,-1],[1,-1],[-1,0],[1,0],[-1,1],[0,1]];
-const steps = () => cfg.hex ? HEX_STEPS : SQ_STEPS;
-const moveSteps = () => cfg.coast ? steps().concat([[0, 0]]) : steps();
-const toLat = (x, y) => { x /= cfg.cell; y /= cfg.cell; if (!cfg.hex) return [Math.round(x), Math.round(y)]; const b = Math.round(y / HH); return [Math.round(x - b * 0.5), b]; };
+/* ============================================================ the paper's cells
+   Every paper is a set of tiles. A car sits at the centre of a tile; its velocity is the arrow from the
+   tile it came from to the tile it is on. Each turn it aims at the tile under (centre + velocity) and may
+   move to any tile touching that one (or stay aimed, when coasting). On squares and hexagons that is the
+   classic rule. Speed = length of the velocity arrow, in tile spacings. cfg.cell scales the tiles. */
+const HH = Math.sqrt(3) / 2, PHI = (1 + Math.sqrt(5)) / 2;
+const PAPERS = { square:'squares', hex:'hexagons', p3:'Penrose rhombs', p2:'kites & darts', hat:'hats' };
+let BD = null;
+const boardCache = {};
+function useBoard() { const k = cfg.paper + '@' + cfg.cell; return BD = boardCache[k] || (boardCache[k] = makeBoard(cfg.paper, cfg.cell)); }
+const TL = id => BD.tiles[id];
+const LP = o => { const t = BD.tiles[o.t]; return { x:t.x, y:t.y }; };
+const vlen = (vx, vy) => Math.hypot(vx, vy) / BD.unit;
+
+function makeBoard(kind, G) {
+  if (kind === 'square' || kind === 'hex') {
+    const hex = kind === 'hex', tiles = [], idx = new Map(), r = G / Math.sqrt(3);
+    const bMax = Math.ceil((H + 3) / (hex ? HH * G : G));
+    for (let b = -3; b <= bMax; b++) {
+      const a0 = hex ? -Math.ceil(b / 2) - 3 : -3, a1 = Math.ceil((W + 3) / G) - (hex ? Math.floor(b / 2) : 0);
+      for (let a = a0; a <= a1; a++) {
+        const x = (hex ? a + b * 0.5 : a) * G, y = (hex ? b * HH : b) * G;
+        const poly = hex ? [[x, y - r], [x + G / 2, y - r / 2], [x + G / 2, y + r / 2], [x, y + r], [x - G / 2, y + r / 2], [x - G / 2, y - r / 2]]
+                         : [[x - G / 2, y - G / 2], [x + G / 2, y - G / 2], [x + G / 2, y + G / 2], [x - G / 2, y + G / 2]];
+        idx.set(a + ',' + b, tiles.length); tiles.push({ x, y, poly, a, b });
+      }
+    }
+    const st = hex ? [[0,-1],[1,-1],[-1,0],[1,0],[-1,1],[0,1]] : [[-1,-1],[0,-1],[1,-1],[-1,0],[1,0],[-1,1],[0,1],[1,1]];
+    for (const t of tiles) t.nb = st.map(([da, db]) => idx.get((t.a + da) + ',' + (t.b + db))).filter(i => i !== undefined);
+    const at = (x, y) => {
+      let a, b;
+      if (!hex) { a = Math.round(x / G); b = Math.round(y / G); }
+      else {                                              // nearest hexagon (cube rounding)
+        const fb = y / (HH * G), fa = x / G - fb / 2, fc = -fa - fb;
+        let ra = Math.round(fa), rb = Math.round(fb); const rc = Math.round(fc), da = Math.abs(ra - fa), db = Math.abs(rb - fb), dc = Math.abs(rc - fc);
+        if (da > db && da > dc) ra = -rb - rc; else if (db > dc) rb = -ra - rc;
+        a = ra; b = rb;
+      }
+      const i = idx.get(a + ',' + b); return i === undefined ? -1 : i;
+    };
+    return finishBoard({ kind, unit:G, tiles, at, lattice:true });
+  }
+  // aperiodic tilings: generate around the origin, scale so the average tile has area G², centre on the page
+  const polys = kind === 'hat' ? hatPolys(G < 1.5 ? 6 : 5) : penrosePolys(kind, Math.ceil(Math.log(40 / G) / Math.log(PHI)) + 1);
+  let tot = 0;
+  const cen = polys.map(q => {
+    let A = 0, cx = 0, cy = 0;
+    for (let i = 0; i < q.length; i++) { const [x0, y0] = q[i], [x1, y1] = q[(i + 1) % q.length], c = x0 * y1 - x1 * y0; A += c; cx += (x0 + x1) * c; cy += (y0 + y1) * c; }
+    A /= 2; tot += Math.abs(A); return [cx / (6 * A), cy / (6 * A)];
+  });
+  const f = G / Math.sqrt(tot / polys.length), tiles = [];
+  polys.forEach((q, i) => {
+    const x = cen[i][0] * f + W / 2, y = cen[i][1] * f + H / 2;
+    if (x > -3 && x < W + 3 && y > -3 && y < H + 3) tiles.push({ x, y, poly:q.map(([a, b]) => [a * f + W / 2, b * f + H / 2]) });
+  });
+  // spatial hash for lookups
+  const HS = 2 * G, OX = 6, gw = Math.ceil((W + 2 * OX) / HS), gh = Math.ceil((H + 2 * OX) / HS), cells = Array.from({ length:gw * gh }, () => []);
+  const cellsOf = (t, e) => { let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; for (const [x, y] of t.poly) { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); }
+    const out = []; for (let cy = Math.max(0, Math.floor((y0 - e + OX) / HS)); cy <= Math.min(gh - 1, Math.floor((y1 + e + OX) / HS)); cy++) for (let cx = Math.max(0, Math.floor((x0 - e + OX) / HS)); cx <= Math.min(gw - 1, Math.floor((x1 + e + OX) / HS)); cx++) out.push(cy * gw + cx); return out; };
+  tiles.forEach((t, i) => { for (const c of cellsOf(t, 0)) cells[c].push(i); });
+  const inside = (q, x, y) => { let r = false; for (let i = 0, j = q.length - 1; i < q.length; j = i++) { const [xi, yi] = q[i], [xj, yj] = q[j]; if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) r = !r; } return r; };
+  const at = (x, y) => { const cx = Math.floor((x + OX) / HS), cy = Math.floor((y + OX) / HS); if (cx < 0 || cy < 0 || cx >= gw || cy >= gh) return -1; for (const i of cells[cy * gw + cx]) if (inside(tiles[i].poly, x, y)) return i; return -1; };
+  // neighbours: every tile that touches, along an edge or only at a corner
+  const e = 0.01 * G, segD = (px, py, [ax, ay], [bx, by]) => { const dx = bx - ax, dy = by - ay, l = dx * dx + dy * dy, u = l ? Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / l)) : 0; return Math.hypot(px - ax - u * dx, py - ay - u * dy); };
+  const touch = (P, Q) => P.some(([x, y]) => Q.some((v, k) => segD(x, y, v, Q[(k + 1) % Q.length]) < e));
+  tiles.forEach(t => t.nb = []);
+  tiles.forEach((t, i) => { const seen = new Set(); for (const c of cellsOf(t, e)) for (const j of cells[c]) if (j > i && !seen.has(j)) { seen.add(j); if (touch(t.poly, tiles[j].poly) || touch(tiles[j].poly, t.poly)) { t.nb.push(j); tiles[j].nb.push(i); } } });
+  return finishBoard({ kind, unit:G, tiles, at, lattice:false });
+}
+function finishBoard(b) {
+  b.find = (x, y) => {                                   // tile under a point, or the nearest one off the edge of the paper
+    const i = b.at(x, y); if (i >= 0) return i;
+    let best = 0, bd = 1e18; b.tiles.forEach((t, k) => { const d = (t.x - x) ** 2 + (t.y - y) ** 2; if (d < bd) { bd = d; best = k; } }); return best;
+  };
+  return b;
+}
+
+/* Penrose tilings from Robinson triangles: deflate a wheel of ten triangles n times, then glue each
+   triangle to its mirror image: across edge BC for rhombs (P3), across edge AB for kites & darts (P2). */
+function penrosePolys(kind, n) {
+  let t = [];
+  for (let i = 0; i < 10; i++) {
+    let B = [Math.cos((2 * i - 1) * Math.PI / 10), Math.sin((2 * i - 1) * Math.PI / 10)], C = [Math.cos((2 * i + 1) * Math.PI / 10), Math.sin((2 * i + 1) * Math.PI / 10)];
+    if (i % 2 === 0) [B, C] = [C, B];
+    t.push([0, [0, 0], B, C]);
+  }
+  const lerp = (P, Q, f) => [P[0] + (Q[0] - P[0]) * f, P[1] + (Q[1] - P[1]) * f], g = 1 / PHI;
+  for (let k = 0; k < n; k++) {
+    const out = [];
+    for (let [c, A, B, C] of t) {
+      if (kind === 'p3') {
+        if (c === 0) { const P = lerp(A, B, g); out.push([0, C, P, B], [1, P, C, A]); }
+        else { const Q = lerp(B, A, g), R = lerp(B, C, g); out.push([1, R, C, A], [1, Q, R, B], [0, R, Q, A]); }
+      } else {
+        if (c === 0) { [B, C] = [C, B]; const D = lerp(A, C, g), E = lerp(B, A, g); out.push([0, B, D, C], [0, B, D, E], [1, E, A, D]); }
+        else { const E = lerp(B, C, g); out.push([0, B, A, E], [1, E, C, A]); }
+      }
+    }
+    t = out;
+  }
+  const pk = P => P[0].toFixed(7) + ',' + P[1].toFixed(7), ek = (P, Q) => { const a = pk(P), b = pk(Q); return a < b ? a + '|' + b : b + '|' + a; };
+  const m = new Map(), polys = [];
+  for (const tr of t) {
+    const [c, A, B, C] = tr, k = c + ':' + (kind === 'p3' ? ek(B, C) : ek(A, B)), o = m.get(k);
+    if (!o) { m.set(k, tr); continue; }
+    m.delete(k);
+    polys.push(kind === 'p3' ? [B, A, C, o[1]] : [A, C, B, o[3]]);
+  }
+  return polys;
+}
+
+/* The hat ("einstein") tiling, built with the H/T/P/F metatile substitution of Smith, Myers, Kaplan &
+   Goodman-Strauss (2023). Ported from Craig S. Kaplan's hatviz (BSD 3-Clause, Copyright (c) 2023
+   Craig S. Kaplan, https://github.com/isohedral/hatviz). Its licence:
+
+   BSD 3-Clause License
+
+   Copyright (c) 2023, Craig S. Kaplan
+
+   Redistribution and use in source and binary forms, with or without
+   modification, are permitted provided that the following conditions are met:
+
+   1. Redistributions of source code must retain the above copyright notice, this
+      list of conditions and the following disclaimer.
+
+   2. Redistributions in binary form must reproduce the above copyright notice,
+      this list of conditions and the following disclaimer in the documentation
+      and/or other materials provided with the distribution.
+
+   3. Neither the name of the copyright holder nor the names of its
+      contributors may be used to endorse or promote products derived from
+      this software without specific prior written permission.
+
+   THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+   AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+   IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+   DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE
+   FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+   DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+   SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
+   CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
+   OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+   OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+*/
+function hatPolys(levels) {
+  const hr3 = HH, pt = (x, y) => ({ x, y }), hexPt = (x, y) => pt(x + 0.5 * y, hr3 * y);
+  const inv = T => { const det = T[0] * T[4] - T[1] * T[3]; return [T[4] / det, -T[1] / det, (T[1] * T[5] - T[2] * T[4]) / det, -T[3] / det, T[0] / det, (T[2] * T[3] - T[0] * T[5]) / det]; };
+  const mul = (A, B) => [A[0] * B[0] + A[1] * B[3], A[0] * B[1] + A[1] * B[4], A[0] * B[2] + A[1] * B[5] + A[2], A[3] * B[0] + A[4] * B[3], A[3] * B[1] + A[4] * B[4], A[3] * B[2] + A[4] * B[5] + A[5]];
+  const padd = (p, q) => pt(p.x + q.x, p.y + q.y), psub = (p, q) => pt(p.x - q.x, p.y - q.y);
+  const trot = a => [Math.cos(a), -Math.sin(a), 0, Math.sin(a), Math.cos(a), 0], ttrans = (x, y) => [1, 0, x, 0, 1, y];
+  const rotAbout = (p, a) => mul(ttrans(p.x, p.y), mul(trot(a), ttrans(-p.x, -p.y)));
+  const transPt = (M, P) => pt(M[0] * P.x + M[1] * P.y + M[2], M[3] * P.x + M[4] * P.y + M[5]);
+  const matchSeg = (p, q) => [q.x - p.x, p.y - q.y, p.x, q.y - p.y, q.x - p.x, p.y];
+  const matchTwo = (p1, q1, p2, q2) => mul(matchSeg(p2, q2), inv(matchSeg(p1, q1)));
+  const intersect = (p1, q1, p2, q2) => { const d = (q2.y - p2.y) * (q1.x - p1.x) - (q2.x - p2.x) * (q1.y - p1.y), uA = ((q2.x - p2.x) * (p1.y - p2.y) - (q2.y - p2.y) * (p1.x - p2.x)) / d; return pt(p1.x + uA * (q1.x - p1.x), p1.y + uA * (q1.y - p1.y)); };
+  const hat = [hexPt(0, 0), hexPt(-1, -1), hexPt(0, -2), hexPt(2, -2), hexPt(2, -1), hexPt(4, -2), hexPt(5, -1), hexPt(4, 0), hexPt(3, 0), hexPt(2, 2), hexPt(0, 3), hexPt(0, 2), hexPt(-1, 2)];
+  const HAT = { hat:true, shape:hat };
+  const meta = shape => ({ shape, children:[] }), add = (m, T, geom) => m.children.push({ T, geom });
+  const evalChild = (m, n, i) => transPt(m.children[n].T, m.children[n].geom.shape[i]);
+  const recentre = m => { let cx = 0, cy = 0; for (const q of m.shape) { cx += q.x; cy += q.y; } cx /= m.shape.length; cy /= m.shape.length; m.shape = m.shape.map(q => pt(q.x - cx, q.y - cy)); const M = ttrans(-cx, -cy); for (const ch of m.children) ch.T = mul(M, ch.T); };
+  const Ho = [pt(0, 0), pt(4, 0), pt(4.5, hr3), pt(2.5, 5 * hr3), pt(1.5, 5 * hr3), pt(-0.5, hr3)], Hm = meta(Ho);
+  add(Hm, matchTwo(hat[5], hat[7], Ho[5], Ho[0]), HAT); add(Hm, matchTwo(hat[9], hat[11], Ho[1], Ho[2]), HAT); add(Hm, matchTwo(hat[5], hat[7], Ho[3], Ho[4]), HAT);
+  add(Hm, mul(ttrans(2.5, hr3), mul([-0.5, -hr3, 0, hr3, -0.5, 0], [0.5, 0, 0, 0, -0.5, 0])), HAT);
+  const Tm = meta([pt(0, 0), pt(3, 0), pt(1.5, 3 * hr3)]); add(Tm, [0.5, 0, 0.5, 0, 0.5, hr3], HAT);
+  const Pm = meta([pt(0, 0), pt(4, 0), pt(3, 2 * hr3), pt(-1, 2 * hr3)]); add(Pm, [0.5, 0, 1.5, 0, 0.5, hr3], HAT); add(Pm, mul(ttrans(0, 2 * hr3), mul([0.5, hr3, 0, -hr3, 0.5, 0], [0.5, 0, 0, 0, 0.5, 0])), HAT);
+  const Fm = meta([pt(0, 0), pt(3, 0), pt(3.5, hr3), pt(3, 2 * hr3), pt(-1, 2 * hr3)]); add(Fm, [0.5, 0, 1.5, 0, 0.5, hr3], HAT); add(Fm, mul(ttrans(0, 2 * hr3), mul([0.5, hr3, 0, -hr3, 0.5, 0], [0.5, 0, 0, 0, 0.5, 0])), HAT);
+  const RULES = [['H'], [0, 0, 'P', 2], [1, 0, 'H', 2], [2, 0, 'P', 2], [3, 0, 'H', 2], [4, 4, 'P', 2], [0, 4, 'F', 3], [2, 4, 'F', 3], [4, 1, 3, 2, 'F', 0], [8, 3, 'H', 0], [9, 2, 'P', 0], [10, 2, 'H', 0], [11, 4, 'P', 2], [12, 0, 'H', 2], [13, 0, 'F', 3], [14, 2, 'F', 1], [15, 3, 'H', 4], [8, 2, 'F', 1], [17, 3, 'H', 0], [18, 2, 'P', 0], [19, 2, 'H', 2], [20, 4, 'F', 3], [20, 0, 'P', 2], [22, 0, 'H', 2], [23, 4, 'F', 3], [23, 0, 'F', 3], [16, 0, 'P', 2], [9, 4, 0, 2, 'T', 2], [4, 0, 'F', 3]];
+  const patchOf = (H, T, P, F) => {
+    const ret = meta([]), shapes = { H, T, P, F };
+    for (const r of RULES) {
+      if (r.length === 1) add(ret, [1, 0, 0, 0, 1, 0], shapes[r[0]]);
+      else if (r.length === 4) {
+        const ch = ret.children[r[0]], poly = ch.geom.shape, P = transPt(ch.T, poly[(r[1] + 1) % poly.length]), Q = transPt(ch.T, poly[r[1]]), ns = shapes[r[2]], np = ns.shape;
+        add(ret, matchTwo(np[r[3]], np[(r[3] + 1) % np.length], P, Q), ns);
+      } else {
+        const chP = ret.children[r[0]], chQ = ret.children[r[2]], P = transPt(chQ.T, chQ.geom.shape[r[3]]), Q = transPt(chP.T, chP.geom.shape[r[1]]), ns = shapes[r[4]], np = ns.shape;
+        add(ret, matchTwo(np[r[5]], np[(r[5] + 1) % np.length], P, Q), ns);
+      }
+    }
+    return ret;
+  };
+  const metasOf = patch => {
+    const bps1 = evalChild(patch, 8, 2), bps2 = evalChild(patch, 21, 2), rbps = transPt(rotAbout(bps1, -2 * Math.PI / 3), bps2);
+    const p72 = evalChild(patch, 7, 2), p252 = evalChild(patch, 25, 2), llc = intersect(bps1, rbps, evalChild(patch, 6, 2), p72);
+    let w = psub(evalChild(patch, 6, 2), llc);
+    const nH = [llc, bps1]; w = transPt(trot(-Math.PI / 3), w); nH.push(padd(nH[1], w)); nH.push(evalChild(patch, 14, 2)); w = transPt(trot(-Math.PI / 3), w); nH.push(psub(nH[3], w)); nH.push(evalChild(patch, 6, 2));
+    const H = meta(nH); for (const c of [0, 9, 16, 27, 26, 6, 1, 8, 10, 15]) add(H, patch.children[c].T, patch.children[c].geom);
+    const P = meta([p72, padd(p72, psub(bps1, llc)), bps1, llc]); for (const c of [7, 2, 3, 4, 28]) add(P, patch.children[c].T, patch.children[c].geom);
+    const F = meta([bps2, evalChild(patch, 24, 2), evalChild(patch, 25, 0), p252, padd(p252, psub(llc, bps1))]); for (const c of [21, 20, 22, 23, 24, 25]) add(F, patch.children[c].T, patch.children[c].geom);
+    const AAA = nH[2], BBB = padd(nH[1], psub(nH[4], nH[5])), CCC = transPt(rotAbout(BBB, -Math.PI / 3), AAA);
+    const T = meta([BBB, CCC, AAA]); add(T, patch.children[11].T, patch.children[11].geom);
+    for (const m of [H, P, F, T]) recentre(m);
+    return [H, T, P, F];
+  };
+  let ms = [Hm, Tm, Pm, Fm];
+  for (let i = 0; i < levels; i++) ms = metasOf(patchOf(...ms));
+  const out = [], walk = (g, M) => { if (g.hat) { out.push(hat.map(q => { const r = transPt(M, q); return [r.x, r.y]; })); return; } for (const ch of g.children) walk(ch.geom, mul(M, ch.T)); };
+  walk(ms[0], [1, 0, 0, 0, 1, 0]);
+  return out;
+}
 
 function rng(seed) { let a = seed >>> 0; return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
 function hash(str) { let h = 2166136261; for (const ch of str) { h ^= ch.charCodeAt(0); h = Math.imul(h, 16777619); } return h >>> 0; }
@@ -175,19 +361,21 @@ function makeTrack(def) {
     for (let o = -span; o <= span; o++) { const p = pts[((i0 + o) % N + N) % N], dx = p.x - x, dy = p.y - y, d = dx * dx + dy * dy; if (d < bd) { bd = d; best = o; } }
     return best * step;
   };
-  // lattice sites that lie on the road (lattice coordinates a,b; see wx/wy)
-  const LS = 128, LO = 40, ok = new Uint8Array(LS * 64);
-  T.grid = []; T.sites = [];
-  for (let b = 1; b < 63; b++) for (let a = 1 - LO; a < LS - LO; a++) {
-    const x = wx(a, b), y = wy(a, b);
-    if (x < 1 || x > W - 1 || y < 1 || y > H - 1 || !T.onRoad(x, y)) continue;
-    ok[b * LS + a + LO] = 1; T.sites.push({ x, y });
-    const s = T.project(x, y), pb = s > L / 2 ? s - L : s;
-    if (pb <= -0.6 && pb >= -Math.min(L / 3, 8 * cfg.cell)) T.grid.push({ x:a, y:b, b:pb });
-  }
-  T.grid.sort((a, b) => b.b - a.b);
-  T.grid = T.grid.slice(0, 6);
-  T.valid = (a, b) => b >= 0 && b < 64 && a + LO >= 0 && a + LO < LS && ok[b * LS + a + LO] === 1;
+  // tiles whose centre lies on the road
+  const BB = useBoard(), ok = new Uint8Array(BB.tiles.length), cand = [];
+  T.sites = [];
+  BB.tiles.forEach((t, id) => {
+    if (t.x < 1 || t.x > W - 1 || t.y < 1 || t.y > H - 1 || !T.onRoad(t.x, t.y)) return;
+    ok[id] = 1; T.sites.push(t);
+    const s = T.project(t.x, t.y), pb = s > L / 2 ? s - L : s;
+    if (pb <= -0.6 && pb >= -Math.min(L / 3, 8 * BB.unit)) cand.push({ t:id, b:pb });
+  });
+  cand.sort((a, b) => b.b - a.b);
+  T.grid = [];
+  const far = g => T.grid.every(h => Math.hypot(BB.tiles[h.t].x - BB.tiles[g.t].x, BB.tiles[h.t].y - BB.tiles[g.t].y) > 0.8 * BB.unit);
+  for (const g of cand) if (T.grid.length < 6 && far(g)) T.grid.push(g);
+  for (const g of cand) if (T.grid.length < 6 && !T.grid.includes(g)) T.grid.push(g);
+  T.valid = id => id >= 0 && ok[id] === 1;
   const a = pts[N - 1], b = pts[1];
   T.startAng = Math.atan2(b.y - a.y, b.x - a.x);
   // doodles
@@ -203,7 +391,7 @@ function makeTrack(def) {
 }
 
 /* ============================================================ state */
-const cfg = { course:0, n:2, laps:1, top:MAXV, hex:false, cell:1, seq:false, bots:[false,false,false,false,false,false], coast:false, pad:matchMedia('(pointer:coarse)').matches, owners:[null,null,null,null,null,null], names:COLORS.map(c => c.name) };
+const cfg = { course:0, n:2, laps:1, top:MAXV, paper:'square', cell:1, seq:false, bots:[false,false,false,false,false,false], coast:false, pad:matchMedia('(pointer:coarse)').matches, owners:[null,null,null,null,null,null], names:COLORS.map(c => c.name) };
 let mode = 'setup';           // setup | race | editor
 let track = makeTrack(allCourses()[0]);
 let cars = [], round = 1, phase = 'pick', queue = [], qi = 0, cands = [], hover = null, results = [], marks = [], raceId = 0, animU = null, note = '';
@@ -267,19 +455,16 @@ function text(g, str, x, y, size, align) {
 function drawPaper(g) {
   g.globalAlpha = 1; g.fillStyle = '#fdfcf7'; g.fillRect(0, 0, W, H);
   g.strokeStyle = 'rgba(120,160,210,0.38)'; g.lineWidth = 0.035;
-  if (cfg.hex) {                       // honeycomb paper: one hexagon around every lattice site
-    g.save(); g.beginPath(); g.rect(0, 0, W, H); g.clip(); g.beginPath();
-    const G = cfg.cell, r = G / Math.sqrt(3);
-    for (let b = -1; b <= Math.ceil(H / HH / G) + 1; b++) for (let a = -Math.ceil(b / 2) - 2; a <= W / G + 2 - Math.floor(b / 2); a++) {
-      const x = wx(a, b), y = wy(a, b);
-      g.moveTo(x + G / 2, y + r / 2); g.lineTo(x + G / 2, y - r / 2); g.lineTo(x, y - r); g.lineTo(x - G / 2, y - r / 2);
-    }
-    g.stroke(); g.restore();
-  } else {
+  if (BD.kind === 'square') {           // squared paper: cars sit on the line crossings
     g.beginPath();
-    for (let x = 0; x <= W; x += cfg.cell) { g.moveTo(x, 0); g.lineTo(x, H); }
-    for (let y = 0; y <= H; y += cfg.cell) { g.moveTo(0, y); g.lineTo(W, y); }
+    for (let x = 0; x <= W; x += BD.unit) { g.moveTo(x, 0); g.lineTo(x, H); }
+    for (let y = 0; y <= H; y += BD.unit) { g.moveTo(0, y); g.lineTo(W, y); }
     g.stroke();
+  } else {                              // every other paper: draw the tiles, cars sit in the middle
+    g.save(); g.beginPath(); g.rect(0, 0, W, H); g.clip(); g.beginPath();
+    for (const t of BD.tiles) t.poly.forEach(([x, y], i) => i ? g.lineTo(x, y) : (g.moveTo(x, y)));
+    for (const t of BD.tiles) { g.moveTo(t.poly[t.poly.length - 1][0], t.poly[t.poly.length - 1][1]); g.lineTo(t.poly[0][0], t.poly[0][1]); }
+    g.stroke(); g.restore();
   }
   g.strokeStyle = 'rgba(220,80,90,0.5)'; g.lineWidth = 0.06; g.beginPath(); g.moveTo(3, 0); g.lineTo(3, H); g.stroke();
 }
@@ -414,7 +599,7 @@ function draw() {
   g.fillStyle = 'rgba(0,0,0,0.16)'; g.fillRect(0.15, 0.22, W, H);
   g.imageSmoothingEnabled = true; g.drawImage(staticCv, 0, 0, W, H);
   if (mode === 'setup') {
-    track.grid.slice(0, cfg.n).forEach((p, i) => drawCar(g, wx(p.x, p.y), wy(p.x, p.y), track.startAng, i, 0, 1));
+    track.grid.slice(0, cfg.n).forEach((p, i) => drawCar(g, TL(p.t).x, TL(p.t).y, track.startAng, i, 0, 1));
   } else if (mode === 'editor') {
     if (ed.raw.length > 1 && ed.drawing) { inkStyle(g, 0.8); g.beginPath(); ed.raw.forEach((p, i) => i ? g.lineTo(p.x, p.y) : g.moveTo(p.x, p.y)); g.stroke(); }
     if (!ed.track && !ed.drawing) { inkStyle(g, 0.6); text(g, 'draw one closed loop — that is your road', W / 2, H / 2 - 1, 1.6, 'center'); text(g, 'the start line goes where you begin, facing the way you draw; click the road to move it', W / 2, H / 2 + 1.2, 1.0, 'center'); }
@@ -435,17 +620,20 @@ function draw() {
     // the picking player's options; a red cross marks a move that would hit a wall
     const pk = picker();
     if (pk) {
-      const c = pk, col = COLORS[c.i].c, R = 0.2 + 0.1 * cfg.cell;
+      const c = pk, col = COLORS[c.i].c, R = cands.R;
       g.strokeStyle = col; g.fillStyle = col; g.lineWidth = 0.07; g.globalAlpha = 0.45;
-      g.setLineDash([0.25, 0.25]); const cp = LP(c); g.beginPath(); g.moveTo(cp.x, cp.y); g.lineTo(wx(c.x + c.mx, c.y + c.my), wy(c.x + c.mx, c.y + c.my)); g.stroke(); g.setLineDash([]);
+      g.setLineDash([0.25, 0.25]); const cp = LP(c); g.beginPath(); g.moveTo(cp.x, cp.y); g.lineTo(cp.x + c.vx, cp.y + c.vy); g.stroke(); g.setLineDash([]);
+      if (!BD.lattice && cands.aim != null) {            // the tile the velocity points at: the options are the tiles touching it
+        g.globalAlpha = 0.6; g.lineWidth = 0.06; g.beginPath(); TL(cands.aim).poly.forEach(([x, y], i) => i ? g.lineTo(x, y) : g.moveTo(x, y)); g.closePath(); g.stroke();
+      }
       for (const o of cands) {
         const hv = hover === o;
         if (hv) { g.strokeStyle = col; g.globalAlpha = 0.7; g.lineWidth = 0.1; g.beginPath(); g.moveTo(cp.x, cp.y); g.lineTo(o.X, o.Y); g.stroke(); }
         g.beginPath(); g.arc(o.px, o.py, R, 0, 7);
         g.globalAlpha = 1; g.fillStyle = hv ? col : '#fdfcf7'; g.fill();
         g.lineWidth = hv ? 0.13 : 0.09; g.strokeStyle = col; g.stroke();
-        if (o.bad) { const q = R * 0.55; g.strokeStyle = '#c0392b'; g.lineWidth = 0.08; g.beginPath(); g.moveTo(o.px - q, o.py - q); g.lineTo(o.px + q, o.py + q); g.moveTo(o.px + q, o.py - q); g.lineTo(o.px - q, o.py + q); g.stroke(); }
-        if (!COARSE) { g.globalAlpha = 0.9; g.fillStyle = COLORS[c.i].d; text(g, keyCap(o.dx, o.dy), o.px + R * 0.8, o.py - R * 0.8, 0.5 * Math.min(cfg.cell, 1.4), 'left'); }
+        if (o.bad) { const q = R * 0.62; g.globalAlpha = 0.75; g.strokeStyle = '#c0392b'; g.lineWidth = 0.07; g.beginPath(); g.moveTo(o.px - q, o.py - q); g.lineTo(o.px + q, o.py + q); g.moveTo(o.px + q, o.py - q); g.lineTo(o.px - q, o.py + q); g.stroke(); }
+        if ((!COARSE || (cfg.pad && !BD.lattice)) && o.key) { const fs = R * 1.2; g.globalAlpha = 1; g.fillStyle = hv ? '#fdfcf7' : COLORS[c.i].d; text(g, o.key.toUpperCase(), o.px, o.py + fs * 0.34, fs, 'center'); }
       }
     }
     // cars
@@ -470,34 +658,45 @@ function resize() {
 }
 
 /* ============================================================ race rules */
-function tracePath(c, mv) {
-  const sx = wx(c.x, c.y), sy = wy(c.x, c.y), vx = wx(mv.x, mv.y), vy = wy(mv.x, mv.y), len = Math.hypot(vx, vy);
-  if (!len) return { x:c.x, y:c.y, crashed:false };
+function tracePath(c, to) {
+  const A = TL(c.t), E = TL(to), vx = E.x - A.x, vy = E.y - A.y, len = Math.hypot(vx, vy);
+  if (!len) return { t:c.t, crashed:false };
   const n = Math.ceil(len * 8); let last = 0;
   for (let k = 1; k <= n; k++) {
-    const t = k / n, px = sx + vx * t, py = sy + vy * t;
+    const u = k / n, px = A.x + vx * u, py = A.y + vy * u;
     if (!track.onRoad(px, py)) {
-      // left the road: roll back to the last drivable lattice site before the wall
-      for (let u = last; u > 0; u -= 0.25 / len) {
-        const [lx, ly] = toLat(sx + vx * u, sy + vy * u);
-        if ((lx !== c.x || ly !== c.y) && track.valid(lx, ly)) return { x:lx, y:ly, crashed:true, hit:{ x:px, y:py } };
-      }
-      return { x:c.x, y:c.y, crashed:true, hit:{ x:px, y:py } };
+      // left the road: roll back to the last drivable tile before the wall
+      for (let w = last; w > 0; w -= 0.1 / len) { const id = BD.at(A.x + vx * w, A.y + vy * w); if (id !== c.t && track.valid(id)) return { t:id, crashed:true, hit:{ x:px, y:py } }; }
+      return { t:c.t, crashed:true, hit:{ x:px, y:py } };
     }
-    last = t;
+    last = u;
   }
-  return { x:c.x + mv.x, y:c.y + mv.y, crashed:false };
+  return { t:to, crashed:false };
 }
 
 const topSpeed = c => Math.max(2, cfg.top - c.damage);
+const fmtV = c => { const v = vlen(c.vx, c.vy); return Math.abs(v - Math.round(v)) < 0.05 ? String(Math.round(v)) : v.toFixed(1); };
+function aimOf(c) { const A = TL(c.t); return BD.find(A.x + c.vx, A.y + c.vy); }
+// keys: each option gets the compass key (Q W E / A D / Z X C) closest to its direction from the aimed tile
+const COMPASS = [['d', 0], ['c', 45], ['x', 90], ['z', 135], ['a', 180], ['q', -135], ['w', -90], ['e', -45]], SPARE = 'rftgyhvbnu';
+function assignKeys(out, aim) {
+  const T = TL(aim), pairs = [], used = new Set(), angOf = o => Math.atan2(o.Y - T.y, o.X - T.x) * 180 / Math.PI;
+  for (const o of out) { o.key = o.t === aim ? 's' : ''; if (o.key) continue; const a = angOf(o); for (const [k, ka] of COMPASS) { let d = Math.abs(a - ka) % 360; if (d > 180) d = 360 - d; pairs.push([d, o, k]); } }
+  pairs.sort((p, q) => p[0] - q[0]);
+  for (const [, o, k] of pairs) if (!o.key && !used.has(k)) { o.key = k; used.add(k); }
+  let i = 0; out.filter(o => !o.key).sort((p, q) => angOf(p) - angOf(q)).forEach(o => o.key = SPARE[i++] || '');
+}
 function candsFor(c) {
-  const out = [], cap = topSpeed(c);
-  for (const [dx, dy] of moveSteps()) {
-    const mx = c.mx + dx, my = c.my + dy;
-    if (spd(mx, my) > cap) continue;
-    const x = c.x + mx, y = c.y + my, X = wx(x, y), Y = wy(x, y);
-    out.push({ dx, dy, mx, my, x, y, X, Y, px:Math.min(W - 0.4, Math.max(0.4, X)), py:Math.min(H - 0.4, Math.max(0.4, Y)), bad:tracePath(c, { x:mx, y:my }).crashed });
+  const aim = aimOf(c), A = TL(c.t), cap = topSpeed(c), out = [];
+  for (const id of cfg.coast ? TL(aim).nb.concat([aim]) : TL(aim).nb) {
+    const t = TL(id), vx = t.x - A.x, vy = t.y - A.y;
+    if (vlen(vx, vy) > cap + 1e-6) continue;
+    out.push({ t:id, X:t.x, Y:t.y, vx, vy, px:Math.min(W - 0.4, Math.max(0.4, t.x)), py:Math.min(H - 0.4, Math.max(0.4, t.y)), bad:tracePath(c, id).crashed });
   }
+  assignKeys(out, aim);
+  let md = 1e9;
+  for (let i = 0; i < out.length; i++) for (let j = i + 1; j < out.length; j++) md = Math.min(md, Math.hypot(out[i].px - out[j].px, out[i].py - out[j].py));
+  out.aim = aim; out.R = Math.min(0.2 + 0.1 * BD.unit, md * 0.46);
   return out;
 }
 
@@ -511,35 +710,47 @@ function buildFast(T) {            // slightly shrunken road bitmap, so the bot 
     for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) { const dx = x / BR - p.x, dy = y / BR - p.y; if (dx * dx + dy * dy <= r * r) bm[y * BW + x] = 1; }
   }
 }
-function segOk(x, y, mx, my) {
-  if (!track.valid(x + mx, y + my)) return false;
-  const sx = wx(x, y), sy = wy(x, y), vx = wx(mx, my), vy = wy(mx, my), n = Math.ceil(Math.hypot(vx, vy) * 6), bm = track.bm;
-  for (let k = 1; k < n; k++) { const t = k / n, px = Math.round((sx + vx * t) * BR), py = Math.round((sy + vy * t) * BR); if (px < 0 || py < 0 || px >= BW || py >= BH || !bm[py * BW + px]) return false; }
+function segOk(a, b) {
+  if (!track.valid(b)) return false;
+  const A = TL(a), E = TL(b), vx = E.x - A.x, vy = E.y - A.y, n = Math.ceil(Math.hypot(vx, vy) * 6), bm = track.bm;
+  for (let k = 1; k < n; k++) { const u = k / n, px = Math.round((A.x + vx * u) * BR), py = Math.round((A.y + vy * u) * BR); if (px < 0 || py < 0 || px >= BW || py >= BH || !bm[py * BW + px]) return false; }
   return true;
 }
-function canBrake(x, y, vx, vy) {      // brake as hard as the lattice allows until stopped
-  for (;;) {
-    let bd = null, bs = 1e9;
-    for (const d of steps()) { const ax = vx + d[0], ay = vy + d[1], sc = spd(ax, ay) * 100 + Math.hypot(wx(ax, ay), wy(ax, ay)); if (sc < bs) { bs = sc; bd = d; } }
-    vx += bd[0]; vy += bd[1];
-    if (!vx && !vy) return true;
-    if (!segOk(x, y, vx, vy)) return false;
-    x += vx; y += vy;
+// a bot's state is the pair (tile it came from, tile it is on); these caches live on the track
+function nextIds(prev, cur) {
+  const key = (prev * BD.tiles.length + cur) * 2 + (cfg.coast ? 1 : 0), cache = track.nx || (track.nx = new Map());
+  let r = cache.get(key); if (r) return r;
+  const P = TL(prev), C = TL(cur), aim = BD.find(2 * C.x - P.x, 2 * C.y - P.y);
+  r = cfg.coast ? TL(aim).nb.concat([aim]) : TL(aim).nb;
+  cache.set(key, r); return r;
+}
+function canBrake(prev, cur) {          // brake as hard as the tiles allow until stopped
+  const key = (prev * BD.tiles.length + cur) * 2 + (cfg.coast ? 1 : 0), cache = track.br || (track.br = new Map());
+  const m = cache.get(key); if (m !== undefined) return m;
+  let p = prev, q = cur, ok = false;
+  for (let k = 0; k < 40; k++) {
+    if (p === q) { ok = true; break; }
+    const C = TL(q); let best = -1, bs = 1e9;
+    for (const id of nextIds(p, q)) { const t = TL(id), d = Math.hypot(t.x - C.x, t.y - C.y); if (d < bs) { bs = d; best = id; } }
+    if (best === q) { ok = true; break; }
+    if (!segOk(q, best)) break;
+    p = q; q = best;
   }
+  cache.set(key, ok); return ok;
 }
 function botPick(c) {
   buildFast(track);
-  const cap = topSpeed(c), memo = new Map(), DEPTH = 5, opts = candsFor(c), list = moveSteps();
-  const val = (x, y, vx, vy, s, d) => {
-    if (d === 0) return (!vx && !vy) || canBrake(x, y, vx, vy) ? s : -1e9;
-    const key = ((((x + 64) * 128 + y) * 64 + vx + 20) * 64 + vy + 20) * 8 + d;
+  const cap = topSpeed(c), memo = new Map(), DEPTH = 5, opts = candsFor(c), NT = BD.tiles.length;
+  const val = (prev, cur, s, d) => {
+    if (d === 0) return canBrake(prev, cur) ? s : -1e9;
+    const key = (prev * NT + cur) * 8 + d;
     const m = memo.get(key); if (m !== undefined) return m;
-    let best = -1e9;
-    for (const [dx, dy] of list) {
-      const nx = vx + dx, ny = vy + dy; let v;
-      if (spd(nx, ny) > cap) continue;
-      if (!nx && !ny) v = val(x, y, 0, 0, s, d - 1);
-      else { if (!segOk(x, y, nx, ny)) continue; v = val(x + nx, y + ny, nx, ny, s + track.projNear(wx(x + nx, y + ny), wy(x + nx, y + ny), s, 5 + spd(nx, ny) * cfg.cell), d - 1); }
+    let best = -1e9; const C = TL(cur);
+    for (const id of nextIds(prev, cur)) {
+      const t = TL(id), sp = vlen(t.x - C.x, t.y - C.y); let v;
+      if (sp > cap + 1e-6) continue;
+      if (id === cur) v = val(cur, cur, s, d - 1);
+      else { if (!segOk(cur, id)) continue; v = val(cur, id, s + track.projNear(t.x, t.y, s, 5 + sp * BD.unit), d - 1); }
       if (v > best) best = v;
     }
     memo.set(key, best); return best;
@@ -549,15 +760,15 @@ function botPick(c) {
   for (const o of opts) {
     if (o.bad) continue;
     // never drive into a parked car, or where a bot that already chose is going
-    if (others.some(k => cfg.seq ? k.x === o.x && k.y === o.y : (k.repair > 0 && k.x === o.x && k.y === o.y) || (k.bot && k.pick && k.x + k.pick.x === o.x && k.y + k.pick.y === o.y))) continue;
-    let v = o.mx || o.my ? val(o.x, o.y, o.mx, o.my, c.s + track.projNear(o.X, o.Y, c.s, 5 + spd(o.mx, o.my) * cfg.cell), DEPTH - 1) : val(c.x, c.y, 0, 0, c.s, DEPTH - 1);
-    // be a bit wary of squares a human could also reach this turn
-    for (const k of others) if ((cfg.seq ? !k.pick : !k.bot) && k.repair === 0 && spd(o.x - k.x - k.mx, o.y - k.y - k.my) <= 1) v -= 1;
+    if (others.some(k => cfg.seq ? k.t === o.t : (k.repair > 0 && k.t === o.t) || (k.bot && k.pick && k.pick.t === o.t))) continue;
+    let v = o.t === c.t ? val(c.t, c.t, c.s, DEPTH - 1) : val(c.t, o.t, c.s + track.projNear(o.X, o.Y, c.s, 5 + vlen(o.vx, o.vy) * BD.unit), DEPTH - 1);
+    // be a bit wary of tiles a human could also reach this turn
+    for (const k of others) if ((cfg.seq ? !k.pick : !k.bot) && k.repair === 0) { const a = aimOf(k); if (a === o.t || TL(a).nb.includes(o.t)) v -= 1; }
     v += Math.random() * 0.3;
     if (v > bv) { bv = v; best = o; }
   }
   if (best) return best;
-  const slow = (a, b) => spd(a.mx, a.my) - spd(b.mx, b.my);      // doomed: crash as gently as possible
+  const slow = (a, b) => vlen(a.vx, a.vy) - vlen(b.vx, b.vy);      // doomed: crash as gently as possible
   return opts.filter(o => !o.bad).sort(slow)[0] || opts.sort(slow)[0];
 }
 function nextPicker() {
@@ -565,13 +776,13 @@ function nextPicker() {
   if (cfg.seq) {                          // one by one: each pick is driven straight away
     if (qi >= queue.length) { endRound(); return; }
     const c = queue[qi];
-    if (c.bot) { const o = botPick(c); c.pick = { x:o.mx, y:o.my }; qi++; resolve([c]); }
+    if (c.bot) { const o = botPick(c); c.pick = { t:o.t }; qi++; resolve([c]); }
     else { renderSide(); draw(); }        // a human here, or an online player on their own device
     return;
   }
   // all at once: bots pick now, online players pick on their own devices whenever they like,
   // humans on this device take turns
-  while (qi < queue.length && (queue[qi].bot || queue[qi].owner)) { const c = queue[qi]; if (c.bot && !c.pick) { const o = botPick(c); c.pick = { x:o.mx, y:o.my }; } qi++; }
+  while (qi < queue.length && (queue[qi].bot || queue[qi].owner)) { const c = queue[qi]; if (c.bot && !c.pick) { const o = botPick(c); c.pick = { t:o.t }; } qi++; }
   if (qi >= queue.length && queue.every(c => c.pick)) resolve(queue.slice());
   else { renderSide(); draw(); }
 }
@@ -587,8 +798,8 @@ function startRace() {
   const slots = track.grid.slice(0, cfg.n);
   for (let i = slots.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [slots[i], slots[j]] = [slots[j], slots[i]]; }
   cars = slots.map((p, i) => {
-    const s = track.project(wx(p.x, p.y), wy(p.x, p.y));
-    return { i, owner:cfg.owners[i], bot:cfg.bots[i] && !cfg.owners[i], name:cfg.names[i].trim() || COLORS[i].name, x:p.x, y:p.y, mx:0, my:0, ang:track.startAng, damage:0, repair:0, s, cum:s > track.L / 2 ? s - track.L : s, trail:[LP(p)], pick:null, finished:null };
+    const s = track.project(TL(p.t).x, TL(p.t).y);
+    return { i, owner:cfg.owners[i], bot:cfg.bots[i] && !cfg.owners[i], name:cfg.names[i].trim() || COLORS[i].name, t:p.t, vx:0, vy:0, ang:track.startAng, damage:0, repair:0, s, cum:s > track.L / 2 ? s - track.L : s, trail:[LP(p)], pick:null, finished:null };
   });
   round = 1; results = []; marks = []; animU = null; note = ''; menuOpen = false; waiting = false; manual = null;
   buildStatic(); beginRound();
@@ -613,29 +824,29 @@ function endRound() {
 function choose(o) {
   const c = picker(); if (!c) return;
   hover = null;
-  if (net.role === 'client') { netSend({ t:'pick', mx:o.mx, my:o.my }); c.pick = {}; renderSide(); draw(); return; }
-  c.pick = { x:o.mx, y:o.my };
+  if (net.role === 'client') { netSend({ t:'pick', to:o.t }); c.pick = {}; renderSide(); draw(); return; }
+  c.pick = { t:o.t };
   if (queue[qi] === c) qi++;
   if (cfg.seq) resolve([c]); else nextPicker();
 }
 function resolve(movers) {
   phase = 'anim';
   const live = cars.filter(c => !c.finished);
-  for (const c of live) { c.from = { x:c.x, y:c.y }; c.dest = { x:c.x, y:c.y }; c.crash = null; c.hit = null; c.moved = false; }
+  for (const c of live) { c.from = { t:c.t }; c.dest = { t:c.t }; c.crash = null; c.hit = null; c.moved = false; }
   for (const c of movers) {
-    const r = tracePath(c, c.pick);
-    c.dest = { x:r.x, y:r.y }; c.moved = true; c.spd = spd(c.pick.x, c.pick.y);
+    const r = tracePath(c, c.pick.t), A = TL(c.t), E = TL(c.pick.t), vx = E.x - A.x, vy = E.y - A.y;
+    c.dest = { t:r.t }; c.moved = true; c.spd = vlen(vx, vy);
     if (r.crashed) { c.crash = 'wall'; c.hit = r.hit; }
-    if (c.pick.x || c.pick.y) c.ang = Math.atan2(wy(c.pick.x, c.pick.y), wx(c.pick.x, c.pick.y));
+    if (vx || vy) c.ang = Math.atan2(vy, vx);
   }
   // two cars may not end on the same site: whoever drove there bounces back to where they came from
   for (let changed = true; changed;) {
     changed = false;
     const m = new Map();
-    for (const c of live) { const key = c.dest.x + ',' + c.dest.y; if (!m.has(key)) m.set(key, []); m.get(key).push(c); }
-    for (const grp of m.values()) if (grp.length > 1) for (const c of grp) if (c.dest.x !== c.from.x || c.dest.y !== c.from.y) {
+    for (const c of live) { const key = c.dest.t; if (!m.has(key)) m.set(key, []); m.get(key).push(c); }
+    for (const grp of m.values()) if (grp.length > 1) for (const c of grp) if (c.dest.t !== c.from.t) {
       if (!c.hit) c.hit = LP(c.dest);
-      c.crash = c.crash || 'car'; c.dest = { x:c.from.x, y:c.from.y }; changed = true;
+      c.crash = c.crash || 'car'; c.dest = { t:c.from.t }; changed = true;
     }
   }
   net.animId++; renderSide();
@@ -654,14 +865,14 @@ function applyMoves() {
   const target = cfg.laps * track.L, done = [];
   for (const c of cars) if (!c.finished && c.moved) {
     const old = c.cum;
-    c.x = c.dest.x; c.y = c.dest.y;
+    c.t = c.dest.t;
     const lastP = c.trail[c.trail.length - 1], np = LP(c);
     if (lastP.x !== np.x || lastP.y !== np.y) c.trail.push(np);
     if (c.crash) {
-      c.mx = c.my = 0; c.damage++; c.repair = Math.ceil(c.spd / 2); c.justCrashed = true;
+      c.vx = c.vy = 0; c.damage++; c.repair = Math.max(1, Math.ceil(c.spd / 2 - 1e-6)); c.justCrashed = true;
       marks.push({ x:c.hit.x, y:c.hit.y, i:c.i });
-    } else { c.mx = c.pick.x; c.my = c.pick.y; }
-    const s2 = track.project(np.x, np.y, c.s, 10 + c.spd * cfg.cell);
+    } else { const A = LP(c.from); c.vx = np.x - A.x; c.vy = np.y - A.y; }
+    const s2 = track.project(np.x, np.y, c.s, 10 + c.spd * BD.unit);
     let ds = s2 - c.s; if (ds > track.L / 2) ds -= track.L; if (ds < -track.L / 2) ds += track.L;
     c.cum += ds; c.s = s2; c.moved = false;
     if (!c.crash && c.cum >= target) { c.finished = { round, t:old >= target ? 0 : (target - old) / (c.cum - old) }; done.push(c); }
@@ -701,7 +912,7 @@ function lobbyHtml() {                     // what a guest sees before the race 
     const who = cfg.owners[i] === net.me ? 'you' : cfg.owners[i] ? 'online' : cfg.bots[i] ? 'bot' : "host's device";
     h += `<div class="row"><img src="${sprite(i, 0).toDataURL()}" style="width:28px;height:18px;image-rendering:pixelated"><b style="color:${COLORS[i].d}">${esc(cfg.names[i] || COLORS[i].name)}</b><span class="muted">${who}</span></div>`;
   }
-  h += `<h2>&nbsp;</h2><p style="line-height:20px">${cfg.laps} lap${cfg.laps > 1 ? 's' : ''} · top speed ${cfg.top} · ${cfg.hex ? 'hexagons' : 'squares'} · cells ${cfg.cell}× · ${cfg.seq ? 'one by one' : 'all at once'}${cfg.coast ? ' · coasting' : ''}</p>`;
+  h += `<h2>&nbsp;</h2><p style="line-height:20px">${cfg.laps} lap${cfg.laps > 1 ? 's' : ''} · top speed ${cfg.top} · ${PAPERS[cfg.paper]} · cells ${cfg.cell}× · ${cfg.seq ? 'one by one' : 'all at once'}${cfg.coast ? ' · coasting' : ''}</p>`;
   h += note17('Waiting for the host to start the race…') + `<button data-act="leave">leave</button>`;
   return h;
 }
@@ -721,7 +932,7 @@ function renderSide() {
     for (let i = 0; i < cfg.n; i++) h += driverRow(i);
     h += `<h2>&nbsp;</h2><h2>Laps</h2><div class="row">${[1,2,3].map(n => `<button class="${cfg.laps === n ? 'on' : ''}" data-act="laps" data-i="${n}">${n}</button>`).join('')}</div>`;
     h += `<h2>Top speed <span class="muted">${cfg.top < 6 ? 'easy' : cfg.top > 6 ? 'hard' : 'standard'}</span></h2><div class="row">${[4,5,6,7,8].map(n => `<button class="${cfg.top === n ? 'on' : ''}" data-act="top" data-i="${n}">${n}</button>`).join('')}</div>`;
-    h += `<h2>Paper</h2><div class="row"><button class="${cfg.hex ? '' : 'on'}" data-act="paper" data-i="0">squares</button><button class="${cfg.hex ? 'on' : ''}" data-act="paper" data-i="1">hexagons</button></div>`;
+    h += `<h2>Paper</h2><div class="row">${Object.entries(PAPERS).map(([k, v]) => `<button class="${cfg.paper === k ? 'on' : ''}" data-act="paper" data-p="${k}">${v}</button>`).join('')}</div>`;
     h += `<h2>Cell size <span class="muted">${cfg.cell > 1 ? 'faster race' : 'standard'}</span></h2><div class="row">${[1,1.5,2].map(n => `<button class="${cfg.cell === n ? 'on' : ''}" data-act="cell" data-i="${n}">${n}×</button>`).join('')}</div>`;
     h += `<h2>Turns</h2><div class="row"><button class="${cfg.seq ? '' : 'on'}" data-act="seq" data-i="0">all at once</button><button class="${cfg.seq ? 'on' : ''}" data-act="seq" data-i="1">one by one</button></div>`;
     h += `<div><label><input type="checkbox" data-opt="coast" ${cfg.coast ? 'checked' : ''}> allow coasting (no change)</label></div>`;
@@ -742,7 +953,7 @@ function renderSide() {
       if (c.finished) st = '🏁 ' + PLACE[c.finished.place - 1];
       else if (c.repair > 0) st = '🔧 ' + c.repair;
       else if (phase === 'pick') st = c.pick ? '✓' : (cur === c ? '✎' : '…');
-      h += `<span class="car ${cur === c ? 'cur' : ''}"><img src="${sprite(c.i, c.damage).toDataURL()}"><b style="color:${COLORS[c.i].d}">${esc(c.name)}${c.bot ? ' 🤖' : c.owner ? ' 📶' : ''}</b> lap ${lap}/${cfg.laps} · ${spd(c.mx, c.my)}/${topSpeed(c)} <span class="dmg">${'✗'.repeat(c.damage)}</span> ${st}</span>`;
+      h += `<span class="car ${cur === c ? 'cur' : ''}"><img src="${sprite(c.i, c.damage).toDataURL()}"><b style="color:${COLORS[c.i].d}">${esc(c.name)}${c.bot ? ' 🤖' : c.owner ? ' 📶' : ''}</b> lap ${lap}/${cfg.laps} · ${fmtV(c)}/${topSpeed(c)} <span class="dmg">${'✗'.repeat(c.damage)}</span> ${st}</span>`;
     }
     h += `</div>${note ? `<span class="muted">${esc(note)}</span>` : ''}<span class="muted">round ${round}</span>`;
     h += `<button data-act="zout" title="zoom out">−</button><button data-act="zin" title="zoom in">+</button><button data-act="zauto" title="follow the driver">⌖</button><button data-act="zmap" title="whole page">map</button>`;
@@ -759,7 +970,7 @@ function renderSide() {
       m = `<div class="card"><h2>Paused · round ${round}</h2><button class="on" data-act="resume">resume</button>`;
       if (!guest && !cfg.seq && phase === 'pick' && !cars.some(c => c.owner) && queue.slice(0, qi).some(isLocal)) m += `<button data-act="redo">redo this round's picks</button>`;
       m += guest ? `<button data-act="leave">leave online game</button>` : `<button data-act="go">restart race</button><button data-act="quit">exit to setup</button>`;
-      m += note17(`${COARSE ? 'Tap a circle (or a pad button) to select it, tap it again to go.' : 'Click a circle to move there.'} Pinch or ctrl+scroll to zoom, drag to look around, ⌖ follows the driver again. Keys: ${cfg.hex ? 'Q E' : 'Q W E'} / A ${cfg.coast ? 'S ' : ''}D / ${cfg.hex ? 'Z C' : 'Z X C'} or the numpad. The dashed line shows where you end up with no change. Esc opens this menu.`) + '</div>';
+      m += note17(`${COARSE ? 'Tap a circle (or a pad button) to select it, tap it again to go.' : 'Click a circle to move there.'} Pinch or ctrl+scroll to zoom, drag to look around, ⌖ follows the driver again. Keys: the letter in each circle (the numpad works too). The dashed line shows where you end up with no change; ${BD.lattice ? '' : 'the outlined tile is where you are aiming, and your options are the tiles touching it. '}Esc opens this menu.`) + '</div>';
       if (guest && net.role) {} // (menu is local to this device; the race goes on)
     }
   } else {
@@ -780,17 +991,24 @@ function renderSide() {
 const ARROWS = ['→','↘','↓','↙','←','↖','↑','↗'];
 function renderPad() {
   const el = $('#pad'), pk = picker();
-  if (!pk || !cfg.pad || menuOpen) { el.className = ''; el.innerHTML = ''; return; }
-  const B = 58, S = 64, col = COLORS[pk.i].c, hy = cfg.hex ? HH * S : S, padW = 2 * S + B, padH = 2 * hy + B + 54;
+  if (!pk || !cfg.pad || menuOpen || !cands.length) { el.className = ''; el.innerHTML = ''; return; }
+  const B = cands.length > 9 ? 50 : 58, S = 64, col = COLORS[pk.i].c, T = TL(cands.aim), dir = o => Math.atan2(o.Y - T.y, o.X - T.x);
+  let pos;
+  if (BD.lattice) pos = cands.map(o => [(o.X - T.x) / BD.unit * S, (o.Y - T.y) / BD.unit * S]);     // same shape as the circles
+  else {                                                                                          // a ring, in the same directions
+    const ring = cands.filter(o => o.t !== cands.aim).map(o => ({ o, a:dir(o) })).sort((p, q) => p.a - q.a), n = ring.length;
+    const R = Math.max(S, n * (B + 6) / (2 * Math.PI)), gap = (B + 6) / R;
+    for (let it = 0; it < 80; it++) for (let k = 0; k < n; k++) { const p = ring[k], q = ring[(k + 1) % n]; let d = q.a - p.a; if (k === n - 1) d += 2 * Math.PI; if (n > 1 && d < gap) { const f = (gap - d) / 2; p.a -= f; q.a += f; } }
+    pos = cands.map(o => { const r = ring.find(r => r.o === o); return r ? [Math.cos(r.a) * R, Math.sin(r.a) * R] : [0, 0]; });
+  }
+  const x0 = Math.min(...pos.map(p => p[0])), x1 = Math.max(...pos.map(p => p[0])), y0 = Math.min(...pos.map(p => p[1])), y1 = Math.max(...pos.map(p => p[1]));
   let h = '';
   cands.forEach((o, k) => {
-    const vx = cfg.hex ? o.dx + o.dy * 0.5 : o.dx, vy = cfg.hex ? o.dy * HH : o.dy;
-    const lab = o.dx || o.dy ? ARROWS[((Math.round(Math.atan2(vy, vx) / (Math.PI / 4)) % 8) + 8) % 8] : '•';
-    const sel = hover === o;
-    h += `<button class="k ${sel ? 'sel' : ''} ${o.bad ? 'bad' : ''}" data-act="pad" data-i="${k}" style="left:${S + vx * S}px;top:${hy + vy * S}px;border-color:${col};${sel ? 'background:' + col : ''}">${lab}</button>`;
+    const lab = !BD.lattice ? o.key.toUpperCase() : o.t !== cands.aim ? ARROWS[((Math.round(dir(o) / (Math.PI / 4)) % 8) + 8) % 8] : '•', sel = hover === o;
+    h += `<button class="k ${sel ? 'sel' : ''} ${o.bad ? 'bad' : ''}" data-act="pad" data-i="${k}" style="left:${pos[k][0] - x0}px;top:${pos[k][1] - y0}px;width:${B}px;height:${B}px;line-height:${B - 4}px;border-color:${col};${sel ? 'background:' + col : ''}">${lab}</button>`;
   });
   h += `<button class="go" data-act="padgo" ${hover ? '' : 'disabled'}>${hover ? 'go ✓' : 'pick a direction'}</button>`;
-  el.style.width = padW + 'px'; el.style.height = padH + 'px';
+  el.style.width = Math.max(186, x1 - x0 + B) + 'px'; el.style.height = (y1 - y0 + B + 54) + 'px';
   el.className = 'on' + (cw < ch ? ' port' : '');
   el.innerHTML = h;
 }
@@ -810,7 +1028,7 @@ document.addEventListener('click', e => {
   else if (act === 'n') cfg.n = Math.max(minN(), i);
   else if (act === 'laps') cfg.laps = i;
   else if (act === 'top') cfg.top = i;
-  else if (act === 'paper') { cfg.hex = !!i; selectCourse(cfg.course); }
+  else if (act === 'paper') { cfg.paper = b.dataset.p; selectCourse(cfg.course); }
   else if (act === 'cell') { cfg.cell = i; selectCourse(cfg.course); }
   else if (act === 'seq') cfg.seq = !!i;
   else if (act === 'go') { startRace(); return; }
@@ -889,7 +1107,7 @@ function finishStroke() {
    it works on any network. The MQTT library is loaded only when you go online.
    Topics, under notebook-racing/v1/CODE:  host (retained: "a game is open here"), down (host → all),
    up (guests → host), to/ID (host → one guest). */
-const MQTT_URL = 'https://cdn.jsdelivr.net/npm/mqtt@5.10.1/dist/mqtt.min.js', TOPIC = 'notebook-racing/v1/';
+const MQTT_URL = 'https://cdn.jsdelivr.net/npm/mqtt@5.10.1/dist/mqtt.min.js', TOPIC = 'notebook-racing/v2/';
 const BROKERS = ['wss://test.mosquitto.org:8081/mqtt', 'wss://broker.hivemq.com:8884/mqtt', 'wss://broker.emqx.io:8084/mqtt'];
 let libLoad = null;
 function loadLib() {
@@ -965,14 +1183,14 @@ function hostMsg(m) {
     cfg.owners[i] = id; cfg.bots[i] = false; cfg.names[i] = String(m.name || '').trim().slice(0, 12) || COLORS[i].name;
     net.guests.set(id, true);
     renderSide(); draw();
-  } else if (m.t === 'pick') remotePick(id, +m.mx, +m.my);
+  } else if (m.t === 'pick') remotePick(id, +m.to);
   else if (m.t === 'gone') dropConn(id);
 }
 function refreshQueue() { pickKey = ''; }  // force the pick UI to recompute
-function remotePick(id, mx, my) {
+function remotePick(id, to) {
   const c = cars.find(k => k.owner === id);
-  if (mode !== 'race' || phase !== 'pick' || !c || c.finished || c.pick || !queue.includes(c) || (cfg.seq && queue[qi] !== c) || !candsFor(c).some(o => o.mx === mx && o.my === my)) { netSync(); return; }
-  c.pick = { x:mx, y:my };
+  if (mode !== 'race' || phase !== 'pick' || !c || c.finished || c.pick || !queue.includes(c) || (cfg.seq && queue[qi] !== c) || !candsFor(c).some(o => o.t === to)) { netSync(); return; }
+  c.pick = { t:to };
   if (cfg.seq) { qi++; resolve([c]); }
   else if (qi >= queue.length && queue.every(k => k.pick)) resolve(queue.slice());
   else { renderSide(); draw(); }
@@ -988,7 +1206,7 @@ function dropConn(id) {
       c.owner = null; c.bot = true; c.was = id; note = c.name + ' lost connection, a bot drives until they are back';
       if (phase === 'pick' && !c.pick && !c.finished && queue.includes(c)) {
         if (cfg.seq) { if (queue[qi] === c) { nextPicker(); return; } }
-        else { const o = botPick(c); c.pick = { x:o.mx, y:o.my }; if (qi >= queue.length && queue.every(k => k.pick)) { resolve(queue.slice()); return; } }
+        else { const o = botPick(c); c.pick = { t:o.t }; if (qi >= queue.length && queue.every(k => k.pick)) { resolve(queue.slice()); return; } }
       }
     }
   } else removeSlot(i);
@@ -998,7 +1216,7 @@ const r3 = v => Math.round(v * 1000) / 1000;
 function snapshot() {
   const def = allCourses()[cfg.course];
   const st = { t:'state', code:net.code, mode:mode === 'race' ? 'race' : 'setup',
-    cfg:{ laps:cfg.laps, top:cfg.top, hex:cfg.hex, cell:cfg.cell, seq:cfg.seq, coast:cfg.coast, n:cfg.n, names:cfg.names, bots:cfg.bots, owners:cfg.owners },
+    cfg:{ laps:cfg.laps, top:cfg.top, paper:cfg.paper, cell:cfg.cell, seq:cfg.seq, coast:cfg.coast, n:cfg.n, names:cfg.names, bots:cfg.bots, owners:cfg.owners },
     course:{ name:def.name, w:def.w, ctrl:def.ctrl } };
   if (mode === 'race') st.race = {
     cars:cars.map(c => { const { pick, trail, ...rest } = c; return { ...rest, trail:trail.map(p => ({ x:r3(p.x), y:r3(p.y) })), picked:!!pick }; }),   // picks stay secret
@@ -1063,7 +1281,7 @@ function applyState(st) {                  // guest: show what the host sent
   if (net.anim) { net.q.push(st); if (net.q.length < 4) return; net.anim = false; animU = null; st = net.q.pop(); net.q = []; }
   Object.assign(cfg, st.cfg);
   net.code = st.code;
-  const key = JSON.stringify([st.course, cfg.hex, cfg.cell]);
+  const key = JSON.stringify([st.course, cfg.paper, cfg.cell]);
   let rebuild = st.mode !== mode;
   if (key !== net.courseKey) { net.courseKey = key; track = makeTrack(st.course); rebuild = true; }
   mode = st.mode;
@@ -1096,9 +1314,7 @@ function evPos(e) { const r = cv.getBoundingClientRect(), q = cv.width / r.width
 const clampP = p => ({ x:Math.min(W - 4.5, Math.max(7, p.x)), y:Math.min(H - 4.5, Math.max(7.5, p.y)) });
 function nearCand(p) { let best = null, bd = Math.max(0.75 * cfg.cell, 26 * dpr / cam.s); for (const o of cands) { const d = Math.hypot(o.px - p.x, o.py - p.y); if (d < bd) { bd = d; best = o; } } return best; }
 
-const KEYS = { q:[-1,-1], w:[0,-1], e:[1,-1], a:[-1,0], s:[0,0], d:[1,0], z:[-1,1], x:[0,1], c:[1,1], 7:[-1,-1], 8:[0,-1], 9:[1,-1], 4:[-1,0], 5:[0,0], 6:[1,0], 1:[-1,1], 2:[0,1], 3:[1,1] };
-const HKEYS = { q:[0,-1], e:[1,-1], a:[-1,0], s:[0,0], d:[1,0], z:[-1,1], c:[0,1], 7:[0,-1], 9:[1,-1], 4:[-1,0], 5:[0,0], 6:[1,0], 1:[-1,1], 3:[0,1] };
-function keyCap(dx, dy) { const m = cfg.hex ? HKEYS : KEYS; for (const k in m) if (isNaN(k) && m[k][0] === dx && m[k][1] === dy) return k.toUpperCase(); return ''; }
+const NUMPAD = { 7:'q', 8:'w', 9:'e', 4:'a', 5:'s', 6:'d', 1:'z', 2:'x', 3:'c' };
 
 // camera by hand: pinch / drag / ctrl+scroll / buttons. The next driver's turn snaps back to following.
 const clampS = s => Math.min(140 * dpr, Math.max(fit * dpr * 0.8, s));
@@ -1170,8 +1386,8 @@ cv.addEventListener('wheel', e => {
 addEventListener('keydown', e => {
   if (e.key === 'Escape' && mode === 'race') { toggleMenu(!menuOpen); return; }
   if (e.target.tagName === 'INPUT' || e.metaKey || e.ctrlKey || mode !== 'race' || !picker() || menuOpen) return;
-  const k = (cfg.hex ? HKEYS : KEYS)[e.key.toLowerCase()]; if (!k) return;
-  const o = cands.find(o => o.dx === k[0] && o.dy === k[1]); if (o) { e.preventDefault(); choose(o); }
+  const k = NUMPAD[e.key] || e.key.toLowerCase();
+  const o = cands.find(o => o.key === k); if (o) { e.preventDefault(); choose(o); }
 });
 
 addEventListener('resize', resize);
