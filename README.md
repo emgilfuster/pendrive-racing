@@ -4,8 +4,9 @@ A turn-based car race for 1 to 6 players, drawn in blue pen on a sheet of square
 notebook paper. It is the classic school game (also known as Racetrack or
 Vector Rally) for the browser, with bots and a course editor.
 
-The whole game is one file, `index.html`. It has no dependencies and no build
-step, and it works offline.
+The whole game is one file, `index.html`. It has no build step and works
+offline. Only online play needs the internet: it then loads a small MQTT
+library from a CDN.
 
 ## Play
 
@@ -65,20 +66,30 @@ diagonal step covers more ground than a straight one for the same speed.
 | Cell size | 1×, 1.5× or 2×. Bigger cells make every step longer on the same course, so races are shorter. Top speed counts cells |
 | Turns | All at once (secret picks) or one by one (in a random order each round) |
 | Allow coasting | Adds a ninth option: keep your momentum unchanged |
-| Training wheels | Marks the moves that would hit a wall with a red cross |
+| Move pad | Big buttons for touch screens (on by default on phones and tablets) |
+
+Moves that would hit a wall are always marked with a red cross.
 
 ## Controls
 
-- **Mouse or touch:** click or tap one of the circles around your car. The
-  dashed line shows where you would end up with no change.
+- **Mouse:** click one of the circles around your car. Each circle shows its
+  key. The dashed line shows where you would end up with no change. A red
+  cross marks a move that would hit a wall.
+- **Touch:** tap a circle to select it (the line to it lights up), then tap it
+  again to go. Or use the **move pad** in the corner: its buttons are laid out
+  like the circles around your car. Tap one to select, tap it again or press
+  "go" to drive.
 - **Keyboard:** `Q W E / A D / Z X C`, or the numpad, laid out like the
   circles. `S` or `5` coasts when coasting is allowed. On hexagon paper the
   six directions are `Q E / A D / Z C` (numpad `7 9 / 4 6 / 1 3`).
+- **Zoom and look around:** pinch or drag with your fingers, or on a laptop
+  use trackpad pinch / ctrl+scroll to zoom and scroll or drag to move. The
+  `−` `+` buttons zoom, `map` shows the whole page, and `⌖` goes back to
+  following the driver. Each new turn follows the driver again.
+- **Small screens:** the view zooms in as close as it can while still showing
+  all your options.
 - **Esc** or the **☰** button opens the pause menu: resume, redo this round's
   picks, restart, or exit to setup.
-- **Small screens:** the view zooms in on the car whose turn it is. Use
-  "whole map" to see the full course, and tap the map to zoom back in.
-  Landscape works better than portrait.
 
 ## Drawing a course
 
@@ -90,7 +101,29 @@ diagonal step covers more ground than a straight one for the same speed.
 4. Name it and save.
 
 Saved courses are kept in the browser's local storage, so they stay on the
-device and browser where you drew them. Loops may cross themselves.
+device and browser where you drew them. When you host an online game, guests
+get your course automatically.
+
+### Crossings and progress
+
+There are no hidden checkpoints. The game measures your progress along the
+line you drew, in the direction you drew it, and a lap counts when you have
+gone the full length of that line. Bots aim for the same thing: ground gained
+along the line, not distance travelled.
+
+To work this out after each move, the game looks only at the part of the
+line near where you were. That is what makes crossings work, as long as cars
+drive straight through them. A loop may cross itself, but:
+
+- **Do** cross at a clear angle, close to a right angle.
+- **Do** leave a gap between parts of the road that pass close to each other.
+  Where two stretches touch or run side by side, a car can hop from one to the
+  other.
+- **Don't** let a crossing be a tempting shortcut. Crossings are open
+  junctions, so a car can turn there. If it turns onto a part of the road far
+  ahead along the line, the game keeps measuring it against the old stretch,
+  and progress, laps and bots get confused.
+- **Don't** put a crossing right next to the start line.
 
 ## Bots
 
@@ -98,6 +131,34 @@ A bot looks five turns ahead for the line that gains the most ground, and only
 accepts positions it could still brake to a stop from. Bots follow the same
 top speed, damage and coasting rules as humans and never see a human's hidden
 pick.
+
+## Play online
+
+1. One player taps **host a game** at the bottom of the setup screen and gets a
+   4-letter code.
+2. The others open the same page, tap **join a game**, type the code and their
+   name. Each of them gets a car on the host's setup screen.
+3. The host picks the course and options, adds bots or local players if they
+   like, and starts the race.
+
+The host's device runs the race. Everyone else picks on their own screen.
+With "all at once" turns everyone picks at the same time and picks stay
+secret. If a guest loses connection, a bot drives their car until they are
+back. Their phone reconnects by itself and they get the car back.
+
+Behind the scenes, messages go through a free public MQTT relay over a secure
+websocket (`test.mosquitto.org`, with `broker.hivemq.com` and `broker.emqx.io`
+as fallbacks). Nobody has to accept a connection from another device, so it
+works on any network, including mobile data, and there is no server to set
+up. Keep in mind:
+
+- The host has to keep the page open, with the screen on.
+- Guests cannot join once a race has started; the host goes back to setup to
+  let more people in.
+- These relays are free public test services with no guarantees. If none of
+  them answers, the game says so.
+- Anyone who knew the 4-letter code could read the game's messages (names and
+  moves). Don't type anything private into the name field.
 
 ## Files
 
