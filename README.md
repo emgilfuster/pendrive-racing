@@ -166,7 +166,9 @@ pick.
 The host's device runs the race. Everyone else picks on their own screen.
 With "all at once" turns everyone picks at the same time and picks stay
 secret. If a guest loses connection, a bot drives their car until they are
-back. Their phone reconnects by itself and they get the car back.
+back. Their phone reconnects by itself and they get the car back. The same
+happens if a guest reloads the page: that browser tab remembers the game and
+rejoins on its own.
 
 Behind the scenes, messages go through a free public MQTT relay over a secure
 websocket (`test.mosquitto.org`, with `broker.hivemq.com` and `broker.emqx.io`
@@ -189,10 +191,23 @@ Kaplan and Goodman-Strauss, "An aperiodic monotile" (2023). The code is ported
 from Craig S. Kaplan's [hatviz](https://github.com/isohedral/hatviz)
 (BSD 3-Clause licence, Copyright (c) 2023 Craig S. Kaplan).
 
+## Contributing
+
+Contributions are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md). The short
+version: keep it one file with no build step, and format it with Prettier.
+
+## Licence
+
+MIT, see [LICENSE](LICENSE). Copyright (c) 2026 Elies Gil-Fuster. The hat
+tiling code keeps its own BSD 3-Clause notice (see Credits).
+
 ## Files
 
 | File | Purpose |
 |---|---|
-| `index.html` | The whole game: markup, styles and code |
+| `index.html` | The whole game: markup, styles and code. The comment at the top of the script explains how it is organised |
 | `README.md` | This file |
+| `CONTRIBUTING.md` | How to help |
+| `LICENSE` | MIT licence |
+| `.prettierrc.json`, `.editorconfig` | Code style settings |
 | `.claude/launch.json` | Optional: local preview server config for Claude Code |

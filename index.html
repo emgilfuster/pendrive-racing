@@ -63,6 +63,7 @@
   #pad.port { right:auto; left:50%; transform:translateX(-50%); }
   #pad .k { position:absolute; width:58px; height:58px; padding:0; font-size:28px; line-height:54px; background:rgba(253,252,247,.9); touch-action:manipulation; }
   #pad .k.sel { color:#fff; }
+  #pad .k.kc { font:500 24px system-ui, -apple-system, 'SF Pro Text', Roboto, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif; }
   #pad .k.bad::after { content:'✗'; position:absolute; right:3px; top:-9px; font-size:17px; color:#c0392b; }
   #pad .go { position:absolute; left:0; right:0; bottom:0; height:44px; font-size:20px; background:rgba(253,252,247,.9); }
   #pad .go:not(:disabled) { background:var(--ink); color:var(--paper); }
@@ -444,11 +445,13 @@ function sprite(i, dmg) {
 }
 
 /* ============================================================ drawing */
+// key letters look like the letters printed on a keyboard: the platform's own sans-serif (SF on Apple, Roboto on Android)
+const KEYCAP = ['500', "system-ui, -apple-system, 'SF Pro Text', Roboto, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif"];
 function inkStyle(g, alpha) { g.strokeStyle = INK; g.fillStyle = INK; g.globalAlpha = alpha == null ? 0.85 : alpha; g.lineWidth = PEN; g.lineCap = 'round'; g.lineJoin = 'round'; }
-function text(g, str, x, y, size, align) {
+function text(g, str, x, y, size, align, font) {
   const m = g.getTransform(), k = m.a;
   g.save(); g.setTransform(1, 0, 0, 1, 0, 0);
-  g.font = (size * k) + 'px ' + HAND; g.textAlign = align || 'left'; g.textBaseline = 'alphabetic';
+  g.font = (font ? font[0] + ' ' : '') + (size * k) + 'px ' + (font ? font[1] : HAND); g.textAlign = align || 'left'; g.textBaseline = 'alphabetic';
   g.fillText(str, m.e + x * k, m.f + y * k); g.restore();
 }
 
@@ -633,7 +636,7 @@ function draw() {
         g.globalAlpha = 1; g.fillStyle = hv ? col : '#fdfcf7'; g.fill();
         g.lineWidth = hv ? 0.13 : 0.09; g.strokeStyle = col; g.stroke();
         if (o.bad) { const q = R * 0.62; g.globalAlpha = 0.75; g.strokeStyle = '#c0392b'; g.lineWidth = 0.07; g.beginPath(); g.moveTo(o.px - q, o.py - q); g.lineTo(o.px + q, o.py + q); g.moveTo(o.px + q, o.py - q); g.lineTo(o.px - q, o.py + q); g.stroke(); }
-        if ((!COARSE || (cfg.pad && !BD.lattice)) && o.key) { const fs = R * 1.2; g.globalAlpha = 1; g.fillStyle = hv ? '#fdfcf7' : COLORS[c.i].d; text(g, o.key.toUpperCase(), o.px, o.py + fs * 0.34, fs, 'center'); }
+        if ((!COARSE || (cfg.pad && !BD.lattice)) && o.key) { const fs = R * 1.2; g.globalAlpha = 1; g.fillStyle = hv ? '#fdfcf7' : COLORS[c.i].d; text(g, o.key.toUpperCase(), o.px, o.py + fs * 0.36, fs, 'center', KEYCAP); }
       }
     }
     // cars
@@ -1005,7 +1008,7 @@ function renderPad() {
   let h = '';
   cands.forEach((o, k) => {
     const lab = !BD.lattice ? o.key.toUpperCase() : o.t !== cands.aim ? ARROWS[((Math.round(dir(o) / (Math.PI / 4)) % 8) + 8) % 8] : '•', sel = hover === o;
-    h += `<button class="k ${sel ? 'sel' : ''} ${o.bad ? 'bad' : ''}" data-act="pad" data-i="${k}" style="left:${pos[k][0] - x0}px;top:${pos[k][1] - y0}px;width:${B}px;height:${B}px;line-height:${B - 4}px;border-color:${col};${sel ? 'background:' + col : ''}">${lab}</button>`;
+    h += `<button class="k ${sel ? 'sel' : ''} ${o.bad ? 'bad' : ''} ${BD.lattice ? '' : 'kc'}" data-act="pad" data-i="${k}" style="left:${pos[k][0] - x0}px;top:${pos[k][1] - y0}px;width:${B}px;height:${B}px;line-height:${B - 4}px;border-color:${col};${sel ? 'background:' + col : ''}">${lab}</button>`;
   });
   h += `<button class="go" data-act="padgo" ${hover ? '' : 'disabled'}>${hover ? 'go ✓' : 'pick a direction'}</button>`;
   el.style.width = Math.max(186, x1 - x0 + B) + 'px'; el.style.height = (y1 - y0 + B + 54) + 'px';
@@ -1043,7 +1046,7 @@ document.addEventListener('click', e => {
   else if (act === 'host') hostGame();
   else if (act === 'unhost') stopHosting();
   else if (act === 'joinform') { net.role = 'form'; net.status = ''; }
-  else if (act === 'unjoin') { killNet(); net.role = null; net.status = ''; }
+  else if (act === 'unjoin') { forget(); killNet(); net.role = null; net.status = ''; }
   else if (act === 'join') joinGame();
   else if (act === 'leave') { leaveOnline(''); return; }
   else if (act === 'kick') { const id = cfg.owners[i]; pub('/to/' + id, { t:'bye', why:'the host removed you from the game' }); dropConn(id); }
@@ -1172,19 +1175,19 @@ function hostMsg(m) {
   if (!m || typeof m !== 'object' || typeof m.from !== 'string') return;
   const id = m.from;
   if (m.t === 'hello') {
-    if (cfg.owners.includes(id)) { netSync(); return; }                       // already in (e.g. after a reconnect)
+    if (cfg.owners.includes(id)) { net.guests.set(id, m.conn); netSync(); return; }   // already in (e.g. after a reconnect or a page refresh)
     if (mode === 'race') {
       const c = cars.find(k => k.was === id && k.bot);                       // dropped out earlier: take the car back
-      if (c) { c.owner = id; c.bot = false; c.was = null; cfg.owners[c.i] = id; cfg.bots[c.i] = false; note = c.name + ' is back'; refreshQueue(); renderSide(); draw(); return; }
+      if (c) { net.guests.set(id, m.conn); c.owner = id; c.bot = false; c.was = null; cfg.owners[c.i] = id; cfg.bots[c.i] = false; note = c.name + ' is back'; refreshQueue(); renderSide(); draw(); return; }
     }
     const no = mode === 'race' ? 'the race has already started; ask the host to go back to setup' : cfg.n >= 6 ? 'the game is full' : '';
     if (no) { pub('/to/' + id, { t:'bye', why:no }); return; }
     const i = cfg.n; cfg.n++;
     cfg.owners[i] = id; cfg.bots[i] = false; cfg.names[i] = String(m.name || '').trim().slice(0, 12) || COLORS[i].name;
-    net.guests.set(id, true);
+    net.guests.set(id, m.conn);
     renderSide(); draw();
   } else if (m.t === 'pick') remotePick(id, +m.to);
-  else if (m.t === 'gone') dropConn(id);
+  else if (m.t === 'gone') { if (m.conn && net.guests.get(id) !== m.conn) return; dropConn(id); }   // a refreshed page's old connection saying goodbye late: ignore
 }
 function refreshQueue() { pickKey = ''; }  // force the pick UI to recompute
 function remotePick(id, to) {
@@ -1229,22 +1232,31 @@ function netSync() {                         // coalesce: one message per burst 
   syncT = setTimeout(() => { syncT = 0; if (net.role === 'host' && net.cli) pub('/down', snapshot()); }, 0);
 }
 
-async function joinGame() {
+/* A guest who refreshes the page rejoins by itself: the tab's sessionStorage keeps the code, name and player id. */
+const SAVED = 'nbr_guest';
+const remember = () => { try { sessionStorage.setItem(SAVED, JSON.stringify({ code:net.code, name:net.joinName, me:net.me })); } catch (e) {} };
+const forget = () => { try { sessionStorage.removeItem(SAVED); } catch (e) {} };
+function resumeGuest() {
+  let s = null; try { s = JSON.parse(sessionStorage.getItem(SAVED) || 'null'); } catch (e) {}
+  if (!s || !/^[A-Z]{4}$/.test(s.code) || typeof s.me !== 'string') return;
+  net.role = 'form'; net.joinCode = s.code; net.joinName = String(s.name || ''); joinGame(s.me, 'rejoining the game…');
+}
+async function joinGame(again, msg) {
   const code = net.joinCode.trim().toUpperCase();
   if (!/^[A-Z]{4}$/.test(code)) { net.status = 'the code is 4 letters'; return; }
-  killNet(); net.status = 'looking for the game…'; renderSide();
-  try { await loadLib(); } catch (e) { net.status = 'could not load the online part (no internet?)'; renderSide(); return; }
-  const me = 'g' + rid(), base = TOPIC + code, name = net.joinName;
+  killNet(); net.status = msg || 'looking for the game…'; renderSide();
+  try { await loadLib(); } catch (e) { forget(); net.status = 'could not load the online part (no internet?)'; renderSide(); return; }
+  const me = again || 'g' + rid(), conn = rid(), base = TOPIC + code, name = net.joinName;
   let reached = false;
   for (const url of BROKERS) {
     let cli;
-    try { cli = await mconnect(url, { topic:base + '/up', payload:JSON.stringify({ t:'gone', from:me }), qos:1, retain:false }); } catch (e) { continue; }
+    try { cli = await mconnect(url, { topic:base + '/up', payload:JSON.stringify({ t:'gone', from:me, conn }), qos:1, retain:false }); } catch (e) { continue; }
     reached = true;
     if (net.role !== 'form') { cli.end(true); return; }
     if (!(await retained(cli, base + '/host', 2500))) { cli.end(true); continue; }
     if (net.role !== 'form') { cli.end(true); return; }
     net.cli = cli; net.base = base; net.me = me; net.code = code; net.courseKey = ''; net.raceId = null; net.q = []; net.lastHello = 0;
-    const hello = () => { net.lastHello = Date.now(); cli.publish(base + '/up', JSON.stringify({ t:'hello', from:me, name }), { qos:1 }); };
+    const hello = () => { net.lastHello = Date.now(); cli.publish(base + '/up', JSON.stringify({ t:'hello', from:me, conn, name }), { qos:1 }); };
     cli.subscribe([base + '/down', base + '/to/' + me, base + '/host'], { qos:1 });
     cli.on('connect', hello);                                                                                     // after a reconnect
     cli.on('message', (t, b) => {
@@ -1254,21 +1266,23 @@ async function joinGame() {
       if (m.t === 'bye') { leaveOnline(m.why || 'the host closed the game'); return; }
       if (m.t !== 'state') return;
       const mine = m.cfg.owners.includes(me);
-      if (net.role === 'form' && mine) { net.role = 'client'; net.status = ''; }
+      if (net.role === 'form' && mine) { net.role = 'client'; net.status = ''; remember(); }
       if (net.role !== 'client') return;
       if (!mine && m.mode === 'race' && Date.now() - net.lastHello > 5000) hello();                              // the host gave our car to a bot: ask for it back
       applyState(m);
     });
     hello(); net.status = 'found the game, saying hello…'; renderSide();
-    setTimeout(() => { if (net.cli === cli && net.role === 'form') { killNet(); net.status = 'the host did not answer; ask them to check their page'; renderSide(); } }, 12000);
+    setTimeout(() => { if (net.cli === cli && net.role === 'form') { killNet(); forget(); net.status = 'the host did not answer; ask them to check their page'; renderSide(); } }, 12000);
     return;
   }
+  forget();
   net.status = reached ? 'no game with that code; check it, and that the host still has the page open' : 'could not reach any of the free online relays; check the internet connection';
   renderSide();
 }
 function netSend(m) { pub('/up', { ...m, from:net.me }); }
 function leaveOnline(why) {
   const host = net.role === 'host';
+  forget();
   if (host) stopHosting(); else { if (net.cli && net.role === 'client') netSend({ t:'gone' }); killNet(); }
   net.role = null; net.status = why; net.q = []; net.anim = false;
   if (!host) {
@@ -1392,6 +1406,7 @@ addEventListener('keydown', e => {
 
 addEventListener('resize', resize);
 renderSide(); resize();
+resumeGuest();
 </script>
 </body>
 </html>
