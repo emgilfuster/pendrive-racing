@@ -1,6 +1,6 @@
 <!doctype html>
 <!--
-  Notebook Racing: a turn-based car race on notebook paper.
+  Pendrive Racing: a turn-based car race drawn in pen on notebook paper.
   The whole game is this one file: markup, styles and code. No build step, no dependencies
   (online play loads MQTT.js from a CDN when you use it).
   Source, issues and README: https://github.com/emgilfuster/notebook-racing
@@ -10,7 +10,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Notebook Racing</title>
+    <title>Pendrive Racing</title>
     <style>
       :root {
         --ink: #1c3faa;
@@ -1083,6 +1083,7 @@
       ];
       let customs = [];
       try {
+        // the nbr_ prefix is from the game's first name, Notebook Racing; kept so saved courses survive
         customs = JSON.parse(localStorage.getItem('nbr_courses') || '[]');
       } catch (e) {}
       const saveCustoms = () => {
@@ -2499,7 +2500,7 @@
       }
       function lobbyHtml() {
         // what a guest sees before the race starts
-        let h = `<h1>Notebook Racing</h1><h2>Online game <span class="code" style="font-size:20px">${esc(net.code)}</span></h2><div>course: <b>${esc(track.name)}</b></div><h2>&nbsp;</h2><h2>Drivers</h2>`;
+        let h = `<h1>Pendrive Racing</h1><h2>Online game <span class="code" style="font-size:20px">${esc(net.code)}</span></h2><div>course: <b>${esc(track.name)}</b></div><h2>&nbsp;</h2><h2>Drivers</h2>`;
         for (let i = 0; i < cfg.n; i++) {
           const who =
             cfg.owners[i] === net.me
@@ -2529,7 +2530,7 @@
           side.innerHTML = lobbyHtml();
           hud.innerHTML = '';
         } else if (mode === 'setup') {
-          h = '<h1>Notebook Racing</h1><h2>Course</h2>';
+          h = '<h1>Pendrive Racing</h1><h2>Course</h2>';
           allCourses().forEach((c, i) => {
             h += `<div class="course ${i === cfg.course ? 'sel' : ''}"><span data-act="course" data-i="${i}">${esc(c.name)}</span>${i >= BUILTIN.length ? `<button class="x" title="tear out this page" data-act="del" data-i="${i}">✗</button>` : ''}</div>`;
           });
@@ -2927,10 +2928,10 @@
          Guests only draw that state and send back their own picks. Messages travel through a free public
          MQTT relay over secure websockets, so no device has to accept a connection from another one and
          it works on any network. The MQTT library is loaded only when you go online.
-         Topics, under notebook-racing/v1/CODE:  host (retained: "a game is open here"), down (host → all),
+         Topics, under pendrive-racing/v1/CODE:  host (retained: "a game is open here"), down (host → all),
          up (guests → host), to/ID (host → one guest). */
       const MQTT_URL = 'https://cdn.jsdelivr.net/npm/mqtt@5.10.1/dist/mqtt.min.js',
-        TOPIC = 'notebook-racing/v2/';
+        TOPIC = 'pendrive-racing/v1/';
       const BROKERS = [
         'wss://test.mosquitto.org:8081/mqtt',
         'wss://broker.hivemq.com:8884/mqtt',

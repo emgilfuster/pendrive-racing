@@ -1,7 +1,9 @@
-# Notebook Racing
+# Pendrive Racing
 
-A turn-based car race for 1 to 6 players, drawn in blue pen on a sheet of squared
-notebook paper. It is the classic school game (also known as Racetrack or
+A turn-based car race for 1 to 6 players, drawn in blue pen on notebook paper.
+The paper can be squared, hexagonal, or tiled with Penrose tiles or "hats",
+patterns that never repeat. The name is a pun on Penrose and driving (and, in
+Spanish, a USB stick). It is the classic school game (also known as Racetrack or
 Vector Rally) for the browser, with bots and a course editor.
 
 **Play it here: <https://emgilfuster.github.io/notebook-racing/>**
