@@ -3,7 +3,7 @@
   Pendrive Racing: a turn-based car race drawn in pen on notebook paper.
   The whole game is this one file: markup, styles and code. No build step, no dependencies
   (online play loads MQTT.js from a CDN when you use it).
-  Source, issues and README: https://github.com/emgilfuster/notebook-racing
+  Source, issues and README: https://github.com/emgilfuster/pendrive-racing
   Copyright (c) 2026 Elies Gil-Fuster. MIT licence, see LICENSE.
 -->
 <html lang="en">
@@ -69,6 +69,12 @@
         text-decoration-style: wavy;
         text-underline-offset: 6px;
         text-decoration-thickness: 1px;
+      }
+      h1 .ver {
+        font-size: 15px;
+        text-decoration: none;
+        display: inline-block;
+        opacity: 0.7;
       }
       h2 {
         font-size: 18px;
@@ -426,6 +432,7 @@
            cam, manual the camera: where it is, and a position set by the player (zoom / drag)
       */
       /* ============================================================ constants */
+      const VERSION = '0.1'; // shown next to the title; bump it with each release
       const W = 64; // notebook page width, in squares
       const H = 40; // notebook page height, in squares
       const INK = '#1c3faa'; // bic blue
@@ -441,6 +448,8 @@
         { name: 'Pink', c: '#e64980', d: '#a82d5a' },
         { name: 'Graphite', c: '#6b6b6b', d: '#3a3a3a' },
       ];
+      const TITLE = `<h1>Pendrive Racing <small class="ver">v${VERSION}</small></h1>`;
+      document.title = 'Pendrive Racing v' + VERSION;
       const PLACE = ['1st', '2nd', '3rd', '4th', '5th', '6th'];
 
       const $ = (s) => document.querySelector(s);
@@ -2500,7 +2509,7 @@
       }
       function lobbyHtml() {
         // what a guest sees before the race starts
-        let h = `<h1>Pendrive Racing</h1><h2>Online game <span class="code" style="font-size:20px">${esc(net.code)}</span></h2><div>course: <b>${esc(track.name)}</b></div><h2>&nbsp;</h2><h2>Drivers</h2>`;
+        let h = `${TITLE}<h2>Online game <span class="code" style="font-size:20px">${esc(net.code)}</span></h2><div>course: <b>${esc(track.name)}</b></div><h2>&nbsp;</h2><h2>Drivers</h2>`;
         for (let i = 0; i < cfg.n; i++) {
           const who =
             cfg.owners[i] === net.me
@@ -2530,7 +2539,7 @@
           side.innerHTML = lobbyHtml();
           hud.innerHTML = '';
         } else if (mode === 'setup') {
-          h = '<h1>Pendrive Racing</h1><h2>Course</h2>';
+          h = TITLE + '<h2>Course</h2>';
           allCourses().forEach((c, i) => {
             h += `<div class="course ${i === cfg.course ? 'sel' : ''}"><span data-act="course" data-i="${i}">${esc(c.name)}</span>${i >= BUILTIN.length ? `<button class="x" title="tear out this page" data-act="del" data-i="${i}">✗</button>` : ''}</div>`;
           });

@@ -6,7 +6,7 @@ patterns that never repeat. The name is a pun on Penrose and driving (and, in
 Spanish, a USB stick). It is the classic school game (also known as Racetrack or
 Vector Rally) for the browser, with bots and a course editor.
 
-**Play it here: <https://emgilfuster.github.io/notebook-racing/>**
+**Play it here: <https://emgilfuster.github.io/pendrive-racing/>**
 
 The whole game is one file, `index.html`. It has no build step and works
 offline. Only online play needs the internet: it then loads a small MQTT
@@ -14,7 +14,7 @@ library from a CDN.
 
 ## Play
 
-Play online at <https://emgilfuster.github.io/notebook-racing/>, on a computer
+Play online at <https://emgilfuster.github.io/pendrive-racing/>, on a computer
 or a phone.
 
 To play from your own copy, open `index.html` in a browser. That is all.
