@@ -356,6 +356,75 @@
         justify-content: center;
         padding: 12px;
       }
+      #help {
+        display: none;
+        position: fixed;
+        inset: 0;
+        background: rgba(60, 50, 30, 0.35);
+        z-index: 6;
+        align-items: center;
+        justify-content: center;
+        padding: 12px;
+      }
+      #help.open {
+        display: flex;
+      }
+      #help .page {
+        position: relative;
+        background: var(--paper);
+        background-image: linear-gradient(rgba(120, 160, 210, 0.22) 1px, transparent 1px);
+        background-size: 100% 26px;
+        max-width: 560px;
+        width: 100%;
+        max-height: 100%;
+        overflow: auto;
+        padding: 10px 22px 22px 44px;
+        box-shadow: 0 4px 18px rgba(0, 0, 0, 0.35);
+        line-height: 26px;
+        font-size: 17px;
+      }
+      #help .page::before {
+        content: '';
+        position: absolute;
+        left: 30px;
+        top: 0;
+        bottom: 0;
+        border-left: 1.5px solid rgba(220, 80, 90, 0.5);
+      }
+      #help h2 {
+        margin-top: 14px;
+      }
+      #help p {
+        margin: 0 0 10px;
+      }
+      #help ul {
+        margin: 0 0 10px;
+        padding-left: 20px;
+      }
+      #help svg {
+        display: block;
+        max-width: 100%;
+        height: auto;
+        margin: 6px 0 10px;
+      }
+      #help .close {
+        position: sticky;
+        top: 0;
+        float: right;
+        background: var(--paper);
+      }
+      #help kbd {
+        font:
+          500 13px system-ui,
+          -apple-system,
+          'Segoe UI',
+          Roboto,
+          Arial,
+          sans-serif;
+        border: 1px solid var(--ink);
+        border-radius: 4px;
+        padding: 0 4px;
+      }
       #menu.open {
         display: flex;
       }
@@ -499,6 +568,7 @@
     </div>
     <aside id="side"></aside>
     <div id="menu"></div>
+    <div id="help"></div>
 
     <script>
       'use strict';
@@ -1427,6 +1497,7 @@
         paper: 'square',
         cell: 1,
         seq: false,
+        rt: false, // real-time turns (online only): each pick moves as soon as it is made
         bots: [false, false, false, false, false, false],
         coast: false,
         pad: matchMedia('(pointer:coarse)').matches,
@@ -1492,16 +1563,22 @@
          Online guest: their own car, until they have picked. */
       const isLocal = (c) => !c.bot && !c.owner;
       function picker() {
-        if (mode !== 'race' || phase !== 'pick') return null;
+        if (mode !== 'race' || (phase !== 'pick' && !(cfg.rt && phase === 'anim'))) return null;
         if (net.role === 'client') {
           const c = cars.find((k) => k.owner === net.me);
-          return c && !c.finished && !c.pick && queue.includes(c) && (!cfg.seq || queue[qi] === c)
+          return c &&
+            !c.finished &&
+            !c.pick &&
+            queue.includes(c) &&
+            (cfg.rt || !cfg.seq || queue[qi] === c)
             ? c
             : null;
         }
+        if (cfg.rt) return queue.find((c) => isLocal(c) && !c.pick) || null;
         const c = queue[qi];
         return c && isLocal(c) && !c.pick ? c : null;
       }
+      let shownAt = 0; // when this device showed the current options
       function refreshPick() {
         const p = picker(),
           key = p ? raceId + ':' + round + ':' + p.i : '';
@@ -1510,6 +1587,7 @@
           hover = null;
           cands = p ? candsFor(p) : [];
           if (p) manual = null;
+          shownAt = performance.now();
         }
       }
 
@@ -2440,8 +2518,78 @@
         const slow = (a, b) => vlen(a.vx, a.vy) - vlen(b.vx, b.vy); // doomed: crash as gently as possible
         return opts.filter((o) => !o.bad).sort(slow)[0] || opts.sort(slow)[0];
       }
+      /* Real-time turns (online only). Everyone gets their options at once; a pick is driven as soon
+         as it is made, one car at a time, so the others see it and can react. Picks are ordered by
+         how long each driver took, measured on their own device, so a slow connection costs
+         nothing: the host waits RT_HOLD ms after a pick arrives before driving it, in case a quicker
+         one is still on its way. Bots think for 2-6 s, or hurry once every human has picked. */
+      const RT_HOLD = 450;
+      const rt = { round: -1, race: -1, start: 0, timer: 0 };
+      function rtSubmit(c, to, dt) {
+        const took = Math.max(0, Math.min(+dt || 0, performance.now() - rt.start + 500));
+        c.pick = { t: to, dt: took, at: performance.now() };
+        renderSide();
+        draw();
+        rtNext();
+      }
+      function rtNext() {
+        clearTimeout(rt.timer);
+        rt.timer = 0;
+        const now = performance.now(),
+          id = raceId;
+        if (rt.round !== round || rt.race !== raceId) {
+          rt.round = round;
+          rt.race = raceId;
+          rt.start = now;
+          for (const c of queue) c.think = 2000 + Math.random() * 4000;
+        }
+        const later = (ms) => {
+          rt.timer = setTimeout(
+            () => {
+              if (id === raceId && phase === 'pick') rtNext();
+            },
+            Math.max(30, ms),
+          );
+        };
+        if (phase !== 'pick') return; // a car is moving; called again when it has
+        if (menuOpen) return later(300); // paused
+        const left = queue.filter((c) => !(c.pick && c.pick.done));
+        if (!left.length) {
+          endRound();
+          return;
+        }
+        const elapsed = now - rt.start,
+          humansDone = !left.some((c) => !c.bot && !c.pick);
+        let k = 0;
+        for (const c of left)
+          if (c.bot && !c.pick) {
+            if (c.think == null) c.think = elapsed + 2000 + Math.random() * 4000;
+            if (humansDone) c.think = Math.min(c.think, elapsed + 250 + 250 * k++);
+            if (elapsed >= c.think) c.pick = { t: botPick(c).t, dt: c.think, at: now };
+          }
+        const waiting = left.filter((c) => c.pick);
+        let wake = 1e9;
+        for (const c of left) if (c.bot && !c.pick) wake = Math.min(wake, c.think - elapsed);
+        if (waiting.length) {
+          const first = waiting.reduce((a, b) => (b.pick.dt < a.pick.dt ? b : a));
+          const ready = now - first.pick.at >= RT_HOLD;
+          if (ready) {
+            first.pick.done = true;
+            resolve([first]);
+            return;
+          }
+          wake = Math.min(wake, RT_HOLD - (now - first.pick.at));
+        }
+        renderSide();
+        draw();
+        if (wake < 1e9) later(wake);
+      }
       function nextPicker() {
         hover = null;
+        if (cfg.rt) {
+          rtNext();
+          return;
+        }
         if (cfg.seq) {
           // one by one: each pick is driven straight away
           if (qi >= queue.length) {
@@ -2585,10 +2733,14 @@
         if (!c) return;
         hover = null;
         if (net.role === 'client') {
-          netSend({ t: 'pick', to: o.t });
+          netSend({ t: 'pick', to: o.t, dt: Math.round(performance.now() - shownAt) });
           c.pick = {};
           renderSide();
           draw();
+          return;
+        }
+        if (cfg.rt) {
+          rtSubmit(c, o.t, performance.now() - shownAt);
           return;
         }
         c.pick = { t: o.t };
@@ -2804,7 +2956,7 @@
       }
       function lobbyHtml() {
         // what a guest sees before the race starts
-        let h = `${title()}<h2>Online game <span class="code" style="font-size:20px">${esc(net.code)}</span></h2><div>course: <b>${esc(track.name)}</b></div><canvas id="minicv"></canvas><h2>&nbsp;</h2><h2>Drivers</h2>`;
+        let h = `${title()}<h2>Online game <span class="code" style="font-size:20px">${esc(net.code)}</span></h2><div class="row"><button data-act="help">? how to play</button></div><div>course: <b>${esc(track.name)}</b></div><canvas id="minicv"></canvas><h2>&nbsp;</h2><h2>Drivers</h2>`;
         for (let i = 0; i < cfg.n; i++) {
           const who =
             cfg.owners[i] === net.me
@@ -2835,7 +2987,9 @@
           hud.innerHTML = '';
           paintMini();
         } else if (mode === 'setup') {
-          h = title() + '<div class="split"><div class="clist"><h2>Course</h2>';
+          h =
+            title() +
+            '<div class="row"><button data-act="help">? how to play</button></div><div class="split"><div class="clist"><h2>Course</h2>';
           allCourses().forEach((c, i) => {
             h += `<div class="course ${i === cfg.course ? 'sel' : ''}"><span data-act="course" data-i="${i}">${esc(c.name)}</span>${i >= BUILTIN.length ? `<button class="x" title="tear out this page" data-act="del" data-i="${i}">✗</button>` : ''}</div>`;
           });
@@ -2851,19 +3005,21 @@
             )
             .join('')}</div>`;
           h += `<h2>Cell size <span class="muted">${cfg.cell > 1 ? 'faster race' : 'standard'}</span></h2><div class="row">${[1, 2].map((n) => `<button class="${cfg.cell === n ? 'on' : ''}" data-act="cell" data-i="${n}">${n}×</button>`).join('')}</div></div><canvas id="swatch" title="a close-up of the paper, with a car and its options"></canvas></div>`;
-          h += `<h2>Turns</h2><div class="row"><button class="${cfg.seq ? '' : 'on'}" data-act="seq" data-i="0">all at once</button><button class="${cfg.seq ? 'on' : ''}" data-act="seq" data-i="1">one by one</button></div>`;
+          if (cfg.rt && net.role !== 'host') cfg.rt = cfg.seq = false; // real time is for online games
+          const turn = cfg.rt ? 2 : cfg.seq ? 1 : 0;
+          h += `<h2>Turns</h2><div class="row"><button class="${turn === 0 ? 'on' : ''}" data-act="seq" data-i="0">all at once</button><button class="${turn === 1 ? 'on' : ''}" data-act="seq" data-i="1">one by one</button>${net.role === 'host' ? `<button class="${turn === 2 ? 'on' : ''}" data-act="seq" data-i="2" title="online only: everyone picks at once, and each car moves as soon as its driver picks">real time</button>` : ''}</div>`;
           h += `<div><label><input type="checkbox" data-opt="coast" ${cfg.coast ? 'checked' : ''}> allow coasting (no change)</label></div>`;
           h += `<div><label><input type="checkbox" data-opt="pad" ${cfg.pad ? 'checked' : ''}> move pad (big buttons for touch)</label></div>`;
           h += `<button class="big" data-act="go">Start race!</button>`;
           h += onlineHtml();
-          h += `<p class="muted" style="line-height:17px;margin-top:20px">Each turn your car repeats its last move, shifted by one step in any direction (8 on squares, 6 on hexagons). ${cfg.seq ? 'Cars move one at a time, in a new random order every round.' : 'Everyone picks in secret, then all cars move at once.'}<br>Hit the edge, or a car that is standing still, and you stop dead, sit in the pits (longer the faster you were going) and lose 1 top speed for the rest of the race. Two moving cars that hit each other bounce instead: they share their momentum, lose some of it, and lose 1 top speed, but skip no turns.</p>`;
+          h += `<p class="muted" style="line-height:17px;margin-top:20px">Each turn your car repeats its last move, shifted by one step in any direction (8 on squares, 6 on hexagons). ${cfg.rt ? 'Everyone picks at the same time, and each car moves the moment its driver picks: quick drivers move first, the others see it and can react.' : cfg.seq ? 'Cars move one at a time, in a new random order every round.' : 'Everyone picks in secret, then all cars move at once.'}<br>Hit the edge, or a car that is standing still, and you stop dead, sit in the pits (longer the faster you were going) and lose 1 top speed for the rest of the race. Two moving cars that hit each other bounce instead: they share their momentum, lose some of it, and lose 1 top speed, but skip no turns.</p>`;
           side.innerHTML = h;
           hud.innerHTML = '';
           paintMini();
           drawSwatch();
         } else if (mode === 'race') {
           const pk = picker(),
-            cur = pk || (phase === 'pick' && cfg.seq ? queue[qi] : null);
+            cur = pk || (phase === 'pick' && cfg.seq && !cfg.rt ? queue[qi] : null);
           let msg =
               phase === 'over'
                 ? '🏁 race over'
@@ -2890,7 +3046,7 @@
           }
           h += `</div>${note ? `<span class="muted">${esc(note)}</span>` : ''}<span class="muted">round ${round}</span>`;
           h += `<button data-act="zout" title="zoom out">−</button><button data-act="zin" title="zoom in">+</button><button data-act="zauto" title="follow the driver">⌖</button><button data-act="zmap" title="whole page">map</button>`;
-          h += `<button data-act="menu" title="menu (Esc)">☰</button>`;
+          h += `<button data-act="help" title="how to play (the race goes on)">?</button><button data-act="menu" title="menu (Esc)">☰</button>`;
           hud.innerHTML = h;
           const guest = net.role === 'client';
           if (phase === 'over') {
@@ -2906,7 +3062,7 @@
             else
               m += `<button class="on" data-act="go">race again</button><button data-act="resume">look at the page</button><button data-act="quit">back to setup</button></div>`;
           } else {
-            m = `<div class="card"><h2>Paused · round ${round}</h2><button class="on" data-act="resume">resume</button>`;
+            m = `<div class="card"><h2>Paused · round ${round}</h2><button class="on" data-act="resume">resume</button><button data-act="help">how to play</button>`;
             if (
               !guest &&
               !cfg.seq &&
@@ -3023,11 +3179,22 @@
         buildStatic();
       }
 
+      $('#help').addEventListener('click', (e) => {
+        if (e.target.id === 'help') showHelp(false); // a click beside the page closes it
+      });
       document.addEventListener('click', (e) => {
         const b = e.target.closest('[data-act]');
         if (!b) return;
         const act = b.dataset.act,
           i = +b.dataset.i;
+        if (act === 'help') {
+          showHelp(true);
+          return;
+        }
+        if (act === 'helpclose') {
+          showHelp(false);
+          return;
+        }
         if (act === 'course') selectCourse(i);
         else if (act === 'del') {
           customs.splice(i - BUILTIN.length, 1);
@@ -3048,8 +3215,10 @@
         } else if (act === 'cell') {
           cfg.cell = i;
           selectCourse(cfg.course);
-        } else if (act === 'seq') cfg.seq = !!i;
-        else if (act === 'go') {
+        } else if (act === 'seq') {
+          cfg.seq = i > 0;
+          cfg.rt = i === 2;
+        } else if (act === 'go') {
           startRace();
           return;
         } else if (act === 'menu') {
@@ -3500,7 +3669,7 @@
           net.guests.set(id, m.conn);
           renderSide();
           draw();
-        } else if (m.t === 'pick') remotePick(id, +m.to);
+        } else if (m.t === 'pick') remotePick(id, +m.to, m.dt);
         else if (m.t === 'gone') {
           if (m.conn && net.guests.get(id) !== m.conn) return;
           dropConn(id);
@@ -3509,19 +3678,23 @@
       function refreshQueue() {
         pickKey = '';
       } // force the pick UI to recompute
-      function remotePick(id, to) {
+      function remotePick(id, to, dt) {
         const c = cars.find((k) => k.owner === id);
         if (
           mode !== 'race' ||
-          phase !== 'pick' ||
+          (phase !== 'pick' && !(cfg.rt && phase === 'anim')) ||
           !c ||
           c.finished ||
           c.pick ||
           !queue.includes(c) ||
-          (cfg.seq && queue[qi] !== c) ||
+          (cfg.seq && !cfg.rt && queue[qi] !== c) ||
           !candsFor(c).some((o) => o.t === to)
         ) {
           netSync();
+          return;
+        }
+        if (cfg.rt) {
+          rtSubmit(c, to, dt);
           return;
         }
         c.pick = { t: to };
@@ -3547,7 +3720,10 @@
             c.bot = true;
             c.was = id;
             note = c.name + ' lost connection, a bot drives until they are back';
-            if (phase === 'pick' && !c.pick && !c.finished && queue.includes(c)) {
+            if (cfg.rt) {
+              c.think = null; // a bot takes over: it gets its own thinking time
+              if (phase === 'pick') rtNext();
+            } else if (phase === 'pick' && !c.pick && !c.finished && queue.includes(c)) {
               if (cfg.seq) {
                 if (queue[qi] === c) {
                   nextPicker();
@@ -3580,6 +3756,7 @@
             paper: cfg.paper,
             cell: cfg.cell,
             seq: cfg.seq,
+            rt: cfg.rt,
             coast: cfg.coast,
             n: cfg.n,
             names: cfg.names,
@@ -3866,6 +4043,90 @@
         })(t0);
       }
 
+      /* ============================================================ how to play
+         A page of rules that opens over the game without pausing it (online games keep going). */
+      function lattice(w, h, k, body) {
+        // a patch of squared paper, w x h squares at k px each, with something drawn on it
+        let g = '';
+        for (let x = 0; x <= w; x++) g += `M${x * k} 0V${h * k}`;
+        for (let y = 0; y <= h; y++) g += `M0 ${y * k}H${w * k}`;
+        return `<svg viewBox="-4 -4 ${w * k + 8} ${h * k + 8}" width="${w * k + 8}"><rect x="0" y="0" width="${w * k}" height="${h * k}" fill="#fdfcf7"/><path d="${g}" stroke="rgba(120,160,210,0.6)" stroke-width="1"/>${body}</svg>`;
+      }
+      function helpHtml() {
+        const k = 30,
+          P = (x, y) => [x * k, y * k],
+          ink = '#1c3faa',
+          red = COLORS[0].c,
+          dot = (x, y, r, fill) =>
+            `<circle cx="${x * k}" cy="${y * k}" r="${r}" fill="${fill}" stroke="${ink}" stroke-width="1.5"/>`,
+          line = (a, b, dash, col = ink, w = 2) =>
+            `<line x1="${a[0] * k}" y1="${a[1] * k}" x2="${b[0] * k}" y2="${b[1] * k}" stroke="${col}" stroke-width="${w}" ${dash ? 'stroke-dasharray="6 5"' : ''} stroke-linecap="round"/>`,
+          label = (x, y, t, anchor = 'start', col = ink) =>
+            `<text x="${x * k}" y="${y * k}" fill="${col}" font-size="15" text-anchor="${anchor}" style="font-family:var(--hand)">${t}</text>`;
+        // 1: the rule. Last move (1,5)->(4,4); same again lands on (7,3); the driver picks (8,2).
+        let a = line([1, 5], [4, 4]) + line([4, 4], [7, 3], true);
+        for (let dx = -1; dx <= 1; dx++)
+          for (let dy = -1; dy <= 1; dy++)
+            if (dx || dy)
+              a += `<circle cx="${(7 + dx) * k}" cy="${(3 + dy) * k}" r="8" fill="#fdfcf7" stroke="${red}" stroke-width="2"/>`;
+        a +=
+          line([4, 4], [8, 2], false, red, 2.5) +
+          `<circle cx="${8 * k}" cy="${2 * k}" r="8" fill="${red}"/>`;
+        a += dot(1, 5, 4, ink) + dot(4, 4, 6, ink) + dot(7, 3, 3, ink);
+        a +=
+          label(0.3, 5.75, 'last turn') +
+          label(4, 4.7, 'now', 'middle') +
+          label(7, 4.85, 'same again', 'middle');
+        a += label(8.35, 1.6, 'your pick', 'start', red);
+        const rule = lattice(11, 6, k, a);
+        // 2: speeding up and braking along a straight line: speeds 1 2 3 3 2 1, then stopped
+        const xs = [0, 1, 3, 6, 9, 11, 12],
+          k2 = 30;
+        let b = '';
+        for (let i = 1; i < xs.length; i++)
+          b += `<line x1="${xs[i - 1] * k2 + 6}" y1="${1.5 * k2}" x2="${xs[i] * k2 - 6}" y2="${1.5 * k2}" stroke="${ink}" stroke-width="2" marker-end="url(#ah)"/>`;
+        xs.forEach((x, i) => {
+          b += `<circle cx="${x * k2}" cy="${1.5 * k2}" r="4.5" fill="${ink}"/>`;
+          if (i)
+            b += `<text x="${((xs[i - 1] + x) / 2) * k2}" y="${1.05 * k2}" fill="${ink}" font-size="14" text-anchor="middle" style="font-family:var(--hand)">${x - xs[i - 1]}</text>`;
+        });
+        b += `<text x="0" y="${2.6 * k2}" fill="${ink}" font-size="14" style="font-family:var(--hand)">speeding up 1, 2, 3, then slowing 3, 2, 1: now it can stop dead</text>`;
+        const brake = `<svg viewBox="-8 0 ${13 * k2} ${2.9 * k2}" width="${13 * k2}"><defs><marker id="ah" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto"><path d="M0 0.5L6 3.5L0 6.5Z" fill="${ink}"/></marker></defs>${b}</svg>`;
+        return `<div class="page" role="dialog" aria-label="How to play">
+          <button class="close" data-act="helpclose" title="close (Esc)">✕ close</button>
+          <h2>How to play</h2>
+          <p>Race your car around the course, drawn in pen on notebook paper. Everyone moves once per round. The first car across the finish line after the last lap wins.</p>
+          <h2>Momentum: the one rule</h2>
+          <p>Your car remembers its last move. Unless you change it, it makes <b>the same move again</b>: same distance, same direction. The dashed line shows where that would take you.</p>
+          <p>Each turn you may nudge that landing point by <b>one square in any direction</b>. The circles around it are your options (8 on squared paper, 6 on hexagons). The move you make becomes your momentum for next turn.</p>
+          ${rule}
+          <p>Here the last move was three squares right and one up, so the same again lands on the small dot. Picking the circle up and to the right of it makes this move four right and two up: faster, and turning upwards.</p>
+          <p>So speed builds up <b>one step per turn</b>, and it comes off just as slowly:</p>
+          ${brake}
+          <p>A car doing 3 still covers 2 + 1 = 3 squares while it brakes to a stop, so start braking <b>before</b> the corner, not in it. Options faster than your top speed are not shown, and a red ✗ marks a move that would leave the road.</p>
+          <h2>Crashes</h2>
+          <ul>
+            <li><b>Wall</b> (or a car standing still): you stop at the edge, sit in the pits for half your speed in turns, and lose 1 top speed.</li>
+            <li><b>Two moving cars</b> that end on the same spot bounce: each stops just short, they share their momentum and lose some of it, and each loses 1 top speed. Nobody goes to the pits.</li>
+          </ul>
+          <h2>Tiling papers</h2>
+          <p>On Penrose and hat paper the tiles never repeat. Your car sits inside a tile, and your momentum is the arrow from the tile you came from to the tile you are on. The tile under the tip of that arrow is outlined; your options are all the tiles touching it. Speeds are no longer whole numbers.</p>
+          <h2>Controls</h2>
+          <p>Click or tap a circle (on touch screens tap once to select, again to go), or press the letter shown in it. The move pad gives big buttons. Pinch or <kbd>ctrl</kbd>+scroll to zoom, drag to look around. <kbd>Esc</kbd> closes this page; in a race it opens the menu.</p>
+          <h2>Turns</h2>
+          <ul>
+            <li><b>All at once:</b> everyone picks in secret, then all cars move together.</li>
+            <li><b>One by one:</b> cars move in turn, in a new random order every round.</li>
+            <li><b>Real time</b> (online): everyone picks at once and each car moves the moment its driver picks. Quick drivers go first; the others see it and can react.</li>
+          </ul>
+        </div>`;
+      }
+      function showHelp(open) {
+        const el = $('#help');
+        if (open && !el.innerHTML) el.innerHTML = helpHtml();
+        el.className = open ? 'open' : '';
+      }
+
       /* ============================================================ input */
       function evPos(e) {
         const r = cv.getBoundingClientRect(),
@@ -4055,6 +4316,10 @@
       );
 
       addEventListener('keydown', (e) => {
+        if ($('#help').className === 'open') {
+          if (e.key === 'Escape') showHelp(false);
+          return; // keys do nothing else while the rules are open
+        }
         if (e.key === 'Escape' && mode === 'race') {
           toggleMenu(!menuOpen);
           return;

@@ -38,6 +38,12 @@ Then visit <http://localhost:8765>.
 - **Turns are simultaneous** by default. Each player picks in secret, then all
   cars move at once. With **one by one** turns, each car moves as soon as its
   driver picks, so later drivers see where the earlier ones went.
+- **Real time** (online games only): everyone gets their options at the same
+  moment, and each car moves the moment its driver picks. Quick drivers move
+  first; the others see it and can react. Picks are ordered by how long each
+  driver took, timed on their own device, so a slow connection is no
+  disadvantage. Bots think for 2 to 6 seconds, and hurry once every human has
+  picked.
 - The order in which drivers pick is shuffled every round.
 - A race is 1, 2 or 3 laps. You must cross the finish line on a clean move.
   If several cars cross in the same turn, the one that crossed earliest within
@@ -94,13 +100,17 @@ a diagonal step therefore counts as about 1.4.
 | Top speed | 4–8 steps per turn. 6 is standard, lower is easier, higher is harder |
 | Paper | Squares, hexagons, Penrose rhombs, kites & darts, or hats. Every course works on all of them. A close-up next to the options shows the paper at the chosen cell size, with a car and its options |
 | Cell size | 1× or 2×. Bigger cells make every step longer on the same course, so races are shorter. Top speed counts cells |
-| Turns | All at once (secret picks) or one by one (in a random order each round) |
+| Turns | All at once (secret picks), one by one (in a random order each round), or real time (online only) |
 | Allow coasting | Adds a ninth option: keep your momentum unchanged |
 | Move pad | Big buttons for touch screens (on by default on phones and tablets) |
 
 Moves that would hit a wall are always marked with a red cross.
 
 ## Controls
+
+The **how to play** button on the setup screen, or **?** during a race, opens
+a page with the rules and diagrams. It does not pause the race, so it is safe
+to open during an online game.
 
 - **Mouse:** click one of the circles around your car. Each circle shows its
   key. The dashed line shows where you would end up with no change. A red
