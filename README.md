@@ -226,6 +226,7 @@ tiling code keeps its own BSD 3-Clause notice (see Credits).
 | `index.html` | The whole game: markup, styles and code. The comment at the top of the script explains how it is organised |
 | `README.md` | This file |
 | `CONTRIBUTING.md` | How to help |
+| `CHANGELOG.md` | What changed in each version |
 | `LICENSE` | MIT licence |
 | `.prettierrc.json`, `.editorconfig` | Code style settings |
 | `.claude/launch.json` | Optional: local preview server config for Claude Code |

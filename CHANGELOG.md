@@ -1,0 +1,52 @@
+# Changelog
+
+All notable changes to Pendrive Racing are listed here, newest first.
+The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and version numbers follow [Semantic Versioning](https://semver.org/).
+
+## [0.2.0] - 2026-12-13
+
+### Added
+- Real-time turns for online games: everyone picks at once, and each car
+  moves the moment its driver picks. Picks are ordered by how long each
+  driver took, so a slow connection is no disadvantage. Bots think for 2 to
+  6 seconds, and hurry once every human has picked.
+- A "how to play" page with diagrams of momentum and braking. It opens from
+  the setup screen, the race bar (?) and the pause menu, and never pauses
+  the race.
+- A hand-drawn logo with a Penrose chequered flag.
+- A close-up of the chosen paper and tile size next to those options, with
+  a car and its options.
+
+### Changed
+- Two moving cars that collide now bounce: they share their momentum, lose
+  half of their closing speed, and each takes 1 damage point, but nobody
+  goes to the pits. Hitting a car that is standing still counts as hitting
+  a wall.
+- Car colours were chosen to stay distinct for colour-blind players too.
+- Setup screen: laps, top speed and turns sit side by side; on phones the
+  course picture sits beside the course list and "how to play" top right.
+- "Cell size" is now "tile size", and "move pad" is now "touch controls".
+
+### Removed
+- The coasting option.
+- Top speeds 4 and 5, and the 1.5× tile size.
+
+### Fixed
+- Online guests no longer see cars jump back and forth after each move.
+- Guests find a game on any of the relays, even ones that no longer keep
+  the host's announcement.
+
+## [0.1.0] - 2026-11-30
+
+First numbered release.
+
+- Squares, hexagons, Penrose rhombs, kites & darts and hat papers.
+- Bots, a course editor, and a choice of tile size, laps and top speed.
+- Turns all at once or one by one.
+- Online play with 4-letter game codes; guests rejoin after a refresh.
+- Touch controls and pinch zoom for phones.
+- MIT licence.
+
+[0.2.0]: https://github.com/emgilfuster/pendrive-racing/compare/v0.1.0...v0.2.0
+[0.1.0]: https://github.com/emgilfuster/pendrive-racing/releases/tag/v0.1.0
