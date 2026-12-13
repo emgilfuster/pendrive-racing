@@ -46,14 +46,21 @@ Then visit <http://localhost:8765>.
 ### Crashing
 
 - **Wall:** if your move leaves the road you stop on the last road square
-  before the edge.
-- **Another car:** if two cars end on the same square, every car that drove
-  there bounces back to where it started the turn. A parked car that gets hit
-  is not penalised. Paths that only cross do not count.
-- Either way you lose all momentum, sit in the pits for half your impact
-  speed (rounded up) in turns, and take one damage point.
-- Each damage point lowers your top speed by 1 for the rest of the race, down
-  to a minimum of 2.
+  before the edge. You lose all momentum and sit in the pits for half your
+  impact speed (rounded up) in turns.
+- **A car standing still** (in the pits, or one that did not move this turn)
+  counts as a wall for whoever drives into it. The standing car is not
+  moved or penalised.
+- **Two moving cars:** if cars end a move on the same square, they crash and
+  bounce. Each one stops on the last free square before the crash, and their
+  momentum is shared like in a real (dissipative) collision: with u the
+  average velocity of the cars in the crash, each car's momentum for the next
+  turn becomes u − ½ (v − u), where v is the move it was making. Head-on at
+  equal speed, both roll back at half speed; in a rear-end crash the car in
+  front gets shoved forward and the one behind slows down. Nobody goes to the
+  pits. Paths that only cross do not count.
+- Every crash costs one damage point. Each damage point lowers your top speed
+  by 1 for the rest of the race, down to a minimum of 2.
 
 ### Papers and tiles
 
@@ -85,8 +92,8 @@ a diagonal step therefore counts as about 1.4.
 | Drivers | 1–6 cars; each can be a human or a bot |
 | Laps | 1, 2 or 3 |
 | Top speed | 4–8 steps per turn. 6 is standard, lower is easier, higher is harder |
-| Paper | Squares, hexagons, Penrose rhombs, kites & darts, or hats. Every course works on all of them |
-| Cell size | 1×, 1.5× or 2×. Bigger cells make every step longer on the same course, so races are shorter. Top speed counts cells |
+| Paper | Squares, hexagons, Penrose rhombs, kites & darts, or hats. Every course works on all of them. A close-up next to the options shows the paper at the chosen cell size, with a car and its options |
+| Cell size | 1× or 2×. Bigger cells make every step longer on the same course, so races are shorter. Top speed counts cells |
 | Turns | All at once (secret picks) or one by one (in a random order each round) |
 | Allow coasting | Adds a ninth option: keep your momentum unchanged |
 | Move pad | Big buttons for touch screens (on by default on phones and tablets) |

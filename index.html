@@ -70,6 +70,27 @@
         text-underline-offset: 6px;
         text-decoration-thickness: 1px;
       }
+      .split {
+        display: flex;
+        gap: 12px;
+        align-items: flex-start;
+      }
+      .split > div {
+        flex: 1;
+        min-width: 0;
+      }
+      #swatch {
+        flex: none;
+        width: 112px;
+        height: 112px;
+        margin-top: 30px;
+        border: 1.5px solid var(--ink);
+        border-radius: 255px 15px 225px 15px/15px 225px 15px 255px;
+        background: var(--paper);
+      }
+      #minicv {
+        display: none;
+      }
       h1.logo {
         text-decoration: none;
         line-height: 0;
@@ -450,6 +471,22 @@
           width: auto;
           margin: 8px;
           overflow: visible;
+        }
+        body.setup #stage {
+          display: none;
+        }
+        .split > .clist {
+          flex: none;
+        }
+        #minicv {
+          display: block;
+          flex: 1;
+          min-width: 0;
+          width: 100%;
+          aspect-ratio: 64/40;
+          margin-top: 30px;
+          box-shadow: 0 1px 5px rgba(0, 0, 0, 0.25);
+          border-radius: 2px;
         }
       }
     </style>
@@ -1768,6 +1805,90 @@
           g.stroke();
         }
         g.globalAlpha = 1;
+        paintMini();
+      }
+
+      // On narrow screens the setup panel shows the course in a small picture beside the list.
+      function paintMini() {
+        const el = $('#minicv');
+        if (!el || !el.offsetWidth) return;
+        el.width = Math.round(el.offsetWidth * dpr);
+        el.height = Math.round(el.offsetHeight * dpr);
+        const g = el.getContext('2d');
+        g.imageSmoothingEnabled = true;
+        g.drawImage(staticCv, 0, 0, el.width, el.height);
+      }
+
+      // A close-up of the chosen paper at the chosen cell size: a car moving right at speed 2, the
+      // tile it is aiming at (dashed line) and its options, the tiles touching that one.
+      function drawSwatch() {
+        const el = $('#swatch');
+        if (!el || !el.offsetWidth) return;
+        el.width = Math.round(el.offsetWidth * dpr);
+        el.height = Math.round(el.offsetHeight * dpr);
+        const B = useBoard(),
+          S = 4 + 3 * B.unit, // page squares across: cars keep their size, so big cells look big
+          k = el.width / S,
+          me = B.tiles[B.find(W / 2 + 5.3 - B.unit, H / 2 + 2.7)],
+          aim = B.tiles[B.find(me.x + 2 * B.unit, me.y)],
+          cx = (me.x - 0.8 + aim.x + 1.2 * B.unit) / 2,
+          cy = (me.y + aim.y) / 2,
+          g = el.getContext('2d');
+        g.setTransform(k, 0, 0, k, el.width / 2 - cx * k, el.height / 2 - cy * k);
+        const x0 = cx - S / 2 - 1,
+          x1 = cx + S / 2 + 1,
+          y0 = cy - S / 2 - 1,
+          y1 = cy + S / 2 + 1;
+        g.fillStyle = '#fdfcf7';
+        g.fillRect(x0, y0, x1 - x0, y1 - y0);
+        g.strokeStyle = 'rgba(28,63,170,0.45)';
+        g.lineWidth = 1.2 / (k / dpr);
+        g.beginPath();
+        if (B.kind === 'square') {
+          for (let x = Math.floor(x0 / B.unit) * B.unit; x <= x1; x += B.unit) {
+            g.moveTo(x, y0);
+            g.lineTo(x, y1);
+          }
+          for (let y = Math.floor(y0 / B.unit) * B.unit; y <= y1; y += B.unit) {
+            g.moveTo(x0, y);
+            g.lineTo(x1, y);
+          }
+        } else
+          for (const t of B.tiles) {
+            if (t.x < x0 - 2 || t.x > x1 + 2 || t.y < y0 - 2 || t.y > y1 + 2) continue;
+            t.poly.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y)));
+            g.closePath();
+          }
+        g.stroke();
+        const px = 1 / (k / dpr), // one css pixel, in page units
+          R = 0.2 + 0.1 * B.unit;
+        if (!B.lattice) {
+          g.strokeStyle = INK;
+          g.lineWidth = 1.6 * px;
+          g.beginPath();
+          aim.poly.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y)));
+          g.closePath();
+          g.stroke();
+        }
+        g.strokeStyle = COLORS[0].d;
+        g.lineWidth = 1.4 * px;
+        g.setLineDash([4 * px, 3 * px]);
+        g.beginPath();
+        g.moveTo(me.x, me.y);
+        g.lineTo(aim.x, aim.y);
+        g.stroke();
+        g.setLineDash([]);
+        g.strokeStyle = COLORS[0].c;
+        g.fillStyle = '#fdfcf7';
+        g.lineWidth = 2 * px;
+        for (const id of aim.nb) {
+          const t = B.tiles[id];
+          g.beginPath();
+          g.arc(t.x, t.y, R, 0, 7);
+          g.fill();
+          g.stroke();
+        }
+        drawCar(g, me.x, me.y, Math.atan2(aim.y - me.y, aim.x - me.x), 0, 0, 1);
       }
 
       function drawCar(g, x, y, ang, i, dmg, alpha) {
@@ -2051,6 +2172,7 @@
           mode === 'race' &&
           fit * Math.sqrt(cfg.cell) < (matchMedia('(pointer:coarse)').matches ? 18 : 11); // small screen: zoom in on whoever is picking
         staticK = Math.min(needZoom ? 64 : 48, Math.max(8, fit * dpr, needZoom ? 40 * dpr : 0));
+        if (mode === 'setup' && cw < 50) staticK = Math.min(48, 10 * dpr); // only the small course picture shows
         cam = null;
         buildStatic();
         draw();
@@ -2474,6 +2596,20 @@
         if (cfg.seq) resolve([c]);
         else nextPicker();
       }
+      const BOUNCE = 0.5; // 0: cars stick together, 1: perfect bounce
+      // the tiles a move passes through, in order, from where it starts to where it ends
+      function pathTiles(a, b) {
+        const A = TL(a),
+          E = TL(b),
+          out = [a],
+          n = Math.ceil(Math.hypot(E.x - A.x, E.y - A.y) * 8);
+        for (let k = 1; k <= n; k++) {
+          const id = BD.at(A.x + ((E.x - A.x) * k) / n, A.y + ((E.y - A.y) * k) / n);
+          if (id >= 0 && track.valid(id) && !out.includes(id)) out.push(id);
+        }
+        if (out[out.length - 1] !== b) out.push(b);
+        return out;
+      }
       function resolve(movers) {
         phase = 'anim';
         const live = cars.filter((c) => !c.finished);
@@ -2499,24 +2635,58 @@
           }
           if (vx || vy) c.ang = Math.atan2(vy, vx);
         }
-        // two cars may not end on the same site: whoever drove there bounces back to where they came from
-        for (let changed = true; changed; ) {
-          changed = false;
-          const m = new Map();
+        /* Two cars may not end on the same tile. Whoever drove onto a taken tile backs off to the
+           previous tile along its own path (possibly again, until it is free).
+           - A car standing still there (no momentum) is like a wall for whoever drives into it.
+           - Otherwise it is an inelastic crash between equal masses: momentum is shared and part of
+             it is lost. Each car's momentum for next turn becomes v' = u - BOUNCE (v - u), where u is
+             the average velocity of the cars in the crash. They lose 1 top speed but skip no turns. */
+        for (const c of live) {
+          c.nv = null; // momentum after a crash between cars
+          c.bumped = false; // hit while not moving this turn
+          c.path = c.moved ? pathTiles(c.from.t, c.dest.t) : [c.t];
+          c.pi = c.path.length - 1; // where along its path the car ends up
+        }
+        const velOf = (c) => {
+          if (c.crash === 'wall') return { x: 0, y: 0 };
+          if (c.nv) return c.nv;
+          if (!c.moved) return { x: c.vx, y: c.vy };
+          const A = TL(c.from.t),
+            E = TL(c.pick.t);
+          return { x: E.x - A.x, y: E.y - A.y };
+        };
+        for (let guard = 0; guard < 500; guard++) {
+          const at = new Map();
           for (const c of live) {
-            const key = c.dest.t;
-            if (!m.has(key)) m.set(key, []);
-            m.get(key).push(c);
+            const k = c.path[c.pi];
+            if (!at.has(k)) at.set(k, []);
+            at.get(k).push(c);
           }
-          for (const grp of m.values())
-            if (grp.length > 1)
-              for (const c of grp)
-                if (c.dest.t !== c.from.t) {
-                  if (!c.hit) c.hit = LP(c.dest);
-                  c.crash = c.crash || 'car';
-                  c.dest = { t: c.from.t };
-                  changed = true;
-                }
+          const grp = [...at.values()].find((g) => g.length > 1);
+          if (!grp) break;
+          const X = grp[0].path[grp[0].pi],
+            backers = grp.filter((c) => c.pi > 0), // drove onto this tile (each car's start is its own)
+            v = new Map(grp.map((c) => [c, velOf(c)])),
+            still = grp.filter((c) => !backers.includes(c) || c.crash === 'wall'),
+            wall = still.some((c) => Math.hypot(v.get(c).x, v.get(c).y) < 1e-9);
+          for (const c of backers) {
+            if (!c.hit) c.hit = LP({ t: X });
+            c.pi--;
+            c.dest = { t: c.path[c.pi] };
+          }
+          if (wall) {
+            for (const c of backers) if (!c.crash) c.crash = 'wall';
+            continue;
+          }
+          const ps = grp.filter((c) => c.crash !== 'wall'),
+            ux = ps.reduce((a, c) => a + v.get(c).x, 0) / ps.length,
+            uy = ps.reduce((a, c) => a + v.get(c).y, 0) / ps.length;
+          for (const c of ps) {
+            const w = v.get(c);
+            c.nv = { x: ux - BOUNCE * (w.x - ux), y: uy - BOUNCE * (w.y - uy) };
+            if (c.moved) c.crash = c.crash || 'car';
+            else c.bumped = true;
+          }
         }
         net.animId++;
         renderSide();
@@ -2550,7 +2720,12 @@
             const lastP = c.trail[c.trail.length - 1],
               np = LP(c);
             if (lastP.x !== np.x || lastP.y !== np.y) c.trail.push(np);
-            if (c.crash) {
+            if (c.crash === 'car') {
+              c.vx = c.nv.x;
+              c.vy = c.nv.y;
+              c.damage++;
+              marks.push({ x: c.hit.x, y: c.hit.y, i: c.i });
+            } else if (c.crash) {
               c.vx = c.vy = 0;
               c.damage++;
               c.repair = Math.max(1, Math.ceil(c.spd / 2 - 1e-6));
@@ -2572,6 +2747,14 @@
               c.finished = { round, t: old >= target ? 0 : (target - old) / (c.cum - old) };
               done.push(c);
             }
+          }
+        for (const c of cars)
+          if (c.bumped) {
+            // hit while standing still or waiting for its turn: only its momentum changes
+            c.bumped = false;
+            c.vx = c.nv.x;
+            c.vy = c.nv.y;
+            c.damage++;
           }
         done
           .sort((a, b) => a.finished.t - b.finished.t)
@@ -2621,7 +2804,7 @@
       }
       function lobbyHtml() {
         // what a guest sees before the race starts
-        let h = `${title()}<h2>Online game <span class="code" style="font-size:20px">${esc(net.code)}</span></h2><div>course: <b>${esc(track.name)}</b></div><h2>&nbsp;</h2><h2>Drivers</h2>`;
+        let h = `${title()}<h2>Online game <span class="code" style="font-size:20px">${esc(net.code)}</span></h2><div>course: <b>${esc(track.name)}</b></div><canvas id="minicv"></canvas><h2>&nbsp;</h2><h2>Drivers</h2>`;
         for (let i = 0; i < cfg.n; i++) {
           const who =
             cfg.owners[i] === net.me
@@ -2650,31 +2833,34 @@
         if (mode === 'setup' && net.role === 'client') {
           side.innerHTML = lobbyHtml();
           hud.innerHTML = '';
+          paintMini();
         } else if (mode === 'setup') {
-          h = title() + '<h2>Course</h2>';
+          h = title() + '<div class="split"><div class="clist"><h2>Course</h2>';
           allCourses().forEach((c, i) => {
             h += `<div class="course ${i === cfg.course ? 'sel' : ''}"><span data-act="course" data-i="${i}">${esc(c.name)}</span>${i >= BUILTIN.length ? `<button class="x" title="tear out this page" data-act="del" data-i="${i}">✗</button>` : ''}</div>`;
           });
-          h += `<div class="row"><button data-act="edit">✎ draw a new course</button></div>`;
+          h += `<div class="row"><button data-act="edit">✎ draw a new course</button></div></div><canvas id="minicv" title="the selected course"></canvas></div>`;
           h += `<h2>&nbsp;</h2><h2>Drivers</h2><div class="row">${[1, 2, 3, 4, 5, 6].map((n) => `<button class="${cfg.n === n ? 'on' : ''}" data-act="n" data-i="${n}" ${n < minN() ? 'disabled' : ''}>${n}</button>`).join('')}</div>`;
           for (let i = 0; i < cfg.n; i++) h += driverRow(i);
           h += `<h2>&nbsp;</h2><h2>Laps</h2><div class="row">${[1, 2, 3].map((n) => `<button class="${cfg.laps === n ? 'on' : ''}" data-act="laps" data-i="${n}">${n}</button>`).join('')}</div>`;
           h += `<h2>Top speed <span class="muted">${cfg.top < 6 ? 'easy' : cfg.top > 6 ? 'hard' : 'standard'}</span></h2><div class="row">${[4, 5, 6, 7, 8].map((n) => `<button class="${cfg.top === n ? 'on' : ''}" data-act="top" data-i="${n}">${n}</button>`).join('')}</div>`;
-          h += `<h2>Paper</h2><div class="row">${Object.entries(PAPERS)
+          h += `<div class="split"><div><h2>Paper</h2><div class="row">${Object.entries(PAPERS)
             .map(
               ([k, v]) =>
                 `<button class="${cfg.paper === k ? 'on' : ''}" data-act="paper" data-p="${k}">${v}</button>`,
             )
             .join('')}</div>`;
-          h += `<h2>Cell size <span class="muted">${cfg.cell > 1 ? 'faster race' : 'standard'}</span></h2><div class="row">${[1, 1.5, 2].map((n) => `<button class="${cfg.cell === n ? 'on' : ''}" data-act="cell" data-i="${n}">${n}×</button>`).join('')}</div>`;
+          h += `<h2>Cell size <span class="muted">${cfg.cell > 1 ? 'faster race' : 'standard'}</span></h2><div class="row">${[1, 2].map((n) => `<button class="${cfg.cell === n ? 'on' : ''}" data-act="cell" data-i="${n}">${n}×</button>`).join('')}</div></div><canvas id="swatch" title="a close-up of the paper, with a car and its options"></canvas></div>`;
           h += `<h2>Turns</h2><div class="row"><button class="${cfg.seq ? '' : 'on'}" data-act="seq" data-i="0">all at once</button><button class="${cfg.seq ? 'on' : ''}" data-act="seq" data-i="1">one by one</button></div>`;
           h += `<div><label><input type="checkbox" data-opt="coast" ${cfg.coast ? 'checked' : ''}> allow coasting (no change)</label></div>`;
           h += `<div><label><input type="checkbox" data-opt="pad" ${cfg.pad ? 'checked' : ''}> move pad (big buttons for touch)</label></div>`;
           h += `<button class="big" data-act="go">Start race!</button>`;
           h += onlineHtml();
-          h += `<p class="muted" style="line-height:17px;margin-top:20px">Each turn your car repeats its last move, shifted by one step in any direction (8 on squares, 6 on hexagons). ${cfg.seq ? 'Cars move one at a time, in a new random order every round.' : 'Everyone picks in secret, then all cars move at once.'}<br>Hit the edge, or land on the same square as another car, and you stop dead, sit in the pits (longer the faster you were going) and lose 1 top speed for the rest of the race.</p>`;
+          h += `<p class="muted" style="line-height:17px;margin-top:20px">Each turn your car repeats its last move, shifted by one step in any direction (8 on squares, 6 on hexagons). ${cfg.seq ? 'Cars move one at a time, in a new random order every round.' : 'Everyone picks in secret, then all cars move at once.'}<br>Hit the edge, or a car that is standing still, and you stop dead, sit in the pits (longer the faster you were going) and lose 1 top speed for the rest of the race. Two moving cars that hit each other bounce instead: they share their momentum, lose some of it, and lose 1 top speed, but skip no turns.</p>`;
           side.innerHTML = h;
           hud.innerHTML = '';
+          paintMini();
+          drawSwatch();
         } else if (mode === 'race') {
           const pk = picker(),
             cur = pk || (phase === 'pick' && cfg.seq ? queue[qi] : null);
