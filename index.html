@@ -70,6 +70,73 @@
         text-underline-offset: 6px;
         text-decoration-thickness: 1px;
       }
+      h1.logo {
+        text-decoration: none;
+        line-height: 0;
+        margin: 0 0 22px;
+      }
+      h1.logo svg {
+        display: block;
+        max-width: 100%;
+        height: auto;
+        overflow: visible;
+      }
+      .logo .lt {
+        fill: var(--ink);
+      }
+      .logo .lf {
+        fill: var(--paper);
+        stroke: var(--ink);
+        stroke-width: 0.6;
+      }
+      .logo .lo {
+        fill: none;
+        stroke: var(--ink);
+        stroke-width: 1.4;
+      }
+      .logo .lpen {
+        fill: var(--ink);
+      }
+      .logo .ltip {
+        fill: #b9bcc4;
+        stroke: var(--ink);
+        stroke-width: 0.8;
+      }
+      .logo .lline {
+        fill: none;
+        stroke: var(--ink);
+        stroke-width: 1.4;
+        stroke-linecap: round;
+      }
+      .logo .lname {
+        font-family: var(--hand);
+        font-size: 33px;
+        font-weight: bold;
+        fill: var(--ink);
+      }
+      .logo .lsub {
+        font:
+          600 10.5px system-ui,
+          -apple-system,
+          'Segoe UI',
+          Roboto,
+          Arial,
+          sans-serif;
+        letter-spacing: 6px;
+        fill: var(--ink);
+      }
+      .logo .lver {
+        font:
+          500 11px system-ui,
+          -apple-system,
+          'Segoe UI',
+          Roboto,
+          Arial,
+          sans-serif;
+        text-anchor: end;
+        fill: var(--ink);
+        opacity: 0.6;
+      }
       h1 .ver {
         font-size: 15px;
         text-decoration: none;
@@ -440,15 +507,60 @@
       const MAXV = 6; // top speed of an undamaged car (squares / turn, per axis)
       const HAND =
         "'Noteworthy','Bradley Hand','Segoe Print','Chalkboard SE','Comic Sans MS',cursive";
+      // Car colours: far apart for everyone, including red-green and blue-yellow colour blindness
+      // (smallest CIEDE2000 difference between two cars: 32 for normal vision, 21 for simulated
+      // protan and deutan vision, 16 for tritan). c = body and trail, d = darker, for text.
       const COLORS = [
-        { name: 'Red', c: '#d8342c', d: '#9c1f19' },
-        { name: 'Green', c: '#2f9e44', d: '#1f6f2f' },
-        { name: 'Orange', c: '#f08c00', d: '#b86a00' },
-        { name: 'Purple', c: '#8e44ad', d: '#5e2a78' },
-        { name: 'Pink', c: '#e64980', d: '#a82d5a' },
-        { name: 'Graphite', c: '#6b6b6b', d: '#3a3a3a' },
+        { name: 'Red', c: '#b01a12', d: '#7d120c' },
+        { name: 'Yellow', c: '#f4c533', d: '#8a6600' },
+        { name: 'Sky', c: '#35c1f1', d: '#13789d' },
+        { name: 'Green', c: '#1d986f', d: '#126348' },
+        { name: 'Purple', c: '#a72cd9', d: '#6e1c90' },
+        { name: 'Black', c: '#34363b', d: '#111214' },
       ];
-      const TITLE = `<h1>Pendrive Racing <small class="ver">v${VERSION}</small></h1>`;
+      /* The logo: a ballpoint pen as the flagpole, a chequered flag cut from a real Penrose rhomb
+         tiling (thin rhombs inked, fat ones left blank), the name, and the line the pen draws. */
+      let logoHtml = '';
+      function title() {
+        if (logoHtml) return logoHtml;
+        const area = (q) =>
+          Math.abs(
+            q.reduce((a, p, i) => a + p[0] * q[(i + 1) % 4][1] - q[(i + 1) % 4][0] * p[1], 0),
+          ) / 2;
+        const polys = penrosePolys('p3', 5),
+          big = Math.max(...polys.map(area));
+        const fx = 11, // the flag's box in the logo, and the patch of tiling it shows
+          fy = 5,
+          fw = 50,
+          fh = 30,
+          ox = 0.21,
+          oy = 0.08,
+          k = fw / 0.5;
+        const P = (x, y) => [fx + fw / 2 + (x - ox) * k, fy + fh / 2 + (y - oy) * k];
+        let tiles = '';
+        for (const q of polys) {
+          const pts = q.map(([x, y]) => P(x, y));
+          if (pts.every(([x, y]) => x < fx - 4 || x > fx + fw + 4 || y < fy - 6 || y > fy + fh + 6))
+            continue;
+          const thin = area(q) < big * 0.8,
+            d = pts.map(([x, y]) => x.toFixed(1) + ',' + y.toFixed(1)).join(' ');
+          tiles += `<polygon points="${d}" class="${thin ? 'lt' : 'lf'}"/>`;
+        }
+        const wave = `M${fx} ${fy} C${fx + 17} ${fy - 5} ${fx + 33} ${fy + 5} ${fx + fw} ${fy + 1} L${fx + fw} ${fy + fh + 1} C${fx + 33} ${fy + fh + 5} ${fx + 17} ${fy + fh - 5} ${fx} ${fy + fh} Z`;
+        logoHtml = `<h1 class="logo"><svg viewBox="0 0 268 56" width="268" height="56" role="img" aria-label="Pendrive Racing, version ${VERSION}">
+          <defs><clipPath id="flagclip"><path d="${wave}"/></clipPath></defs>
+          <g clip-path="url(#flagclip)">${tiles}</g>
+          <path d="${wave}" class="lo"/>
+          <rect x="5" y="2" width="5.5" height="40" rx="1.6" class="lpen"/>
+          <rect x="4.2" y="2" width="7.1" height="7" rx="1.4" class="lpen"/>
+          <path d="M5 42 L10.5 42 L7.75 49.5 Z" class="ltip"/>
+          <path d="M7.75 50 C40 55 130 45 262 50" class="lline"/>
+          <g transform="skewX(-8)"><text x="71" y="33" class="lname">Pendrive</text></g>
+          <text x="70" y="47" class="lsub">RACING</text>
+          <text x="262" y="44" class="lver">v${VERSION}</text>
+        </svg></h1>`;
+        return logoHtml;
+      }
       document.title = 'Pendrive Racing v' + VERSION;
       const PLACE = ['1st', '2nd', '3rd', '4th', '5th', '6th'];
 
@@ -2509,7 +2621,7 @@
       }
       function lobbyHtml() {
         // what a guest sees before the race starts
-        let h = `${TITLE}<h2>Online game <span class="code" style="font-size:20px">${esc(net.code)}</span></h2><div>course: <b>${esc(track.name)}</b></div><h2>&nbsp;</h2><h2>Drivers</h2>`;
+        let h = `${title()}<h2>Online game <span class="code" style="font-size:20px">${esc(net.code)}</span></h2><div>course: <b>${esc(track.name)}</b></div><h2>&nbsp;</h2><h2>Drivers</h2>`;
         for (let i = 0; i < cfg.n; i++) {
           const who =
             cfg.owners[i] === net.me
@@ -2539,7 +2651,7 @@
           side.innerHTML = lobbyHtml();
           hud.innerHTML = '';
         } else if (mode === 'setup') {
-          h = TITLE + '<h2>Course</h2>';
+          h = title() + '<h2>Course</h2>';
           allCourses().forEach((c, i) => {
             h += `<div class="course ${i === cfg.course ? 'sel' : ''}"><span data-act="course" data-i="${i}">${esc(c.name)}</span>${i >= BUILTIN.length ? `<button class="x" title="tear out this page" data-act="del" data-i="${i}">✗</button>` : ''}</div>`;
           });
@@ -3014,6 +3126,31 @@
           cli.subscribe(topic, { qos: 1 });
         });
       }
+      function findHost(cli, base, me, ms) {
+        // Is a host listening under this code? Ask it directly, and also accept its retained
+        // "a game is open here" note. (Some relays no longer keep retained messages.)
+        return new Promise((res) => {
+          const mine = base + '/to/' + me;
+          const on = (t, b) => {
+            if (t === base + '/host' && b.length) done(true);
+            else if (t === mine) {
+              try {
+                if (JSON.parse(b.toString()).t === 'here') done(true);
+              } catch (e) {}
+            }
+          };
+          const done = (v) => {
+            clearTimeout(tm);
+            cli.removeListener('message', on);
+            res(v);
+          };
+          const tm = setTimeout(() => done(false), ms);
+          cli.on('message', on);
+          cli.subscribe([base + '/host', mine], { qos: 1 }, () =>
+            cli.publish(base + '/up', JSON.stringify({ t: 'look', from: me }), { qos: 1 }),
+          );
+        });
+      }
       const pub = (topic, obj, opts) => {
         if (net.cli)
           net.cli.publish(net.base + topic, typeof obj === 'string' ? obj : JSON.stringify(obj), {
@@ -3130,6 +3267,10 @@
       function hostMsg(m) {
         if (!m || typeof m !== 'object' || typeof m.from !== 'string') return;
         const id = m.from;
+        if (m.t === 'look') {
+          pub('/to/' + id, { t: 'here' }); // a guest checking the code: yes, a game is open here
+          return;
+        }
         if (m.t === 'hello') {
           if (cfg.owners.includes(id)) {
             net.guests.set(id, m.conn);
@@ -3341,27 +3482,24 @@
           base = TOPIC + code,
           name = net.joinName;
         let reached = false;
-        for (const url of BROKERS) {
-          let cli;
-          try {
-            cli = await mconnect(url, {
-              topic: base + '/up',
-              payload: JSON.stringify({ t: 'gone', from: me, conn }),
-              qos: 1,
-              retain: false,
-            });
-          } catch (e) {
-            continue;
-          }
+        // ask every relay at once; the one where the host is answers
+        const probe = async (url) => {
+          const cli = await mconnect(url, {
+            topic: base + '/up',
+            payload: JSON.stringify({ t: 'gone', from: me, conn }),
+            qos: 1,
+            retain: false,
+          });
           reached = true;
-          if (net.role !== 'form') {
-            cli.end(true);
-            return;
-          }
-          if (!(await retained(cli, base + '/host', 2500))) {
-            cli.end(true);
-            continue;
-          }
+          if (await findHost(cli, base, me, 4000)) return cli;
+          cli.end(true);
+          throw new Error('no host here');
+        };
+        let cli = null;
+        try {
+          cli = await Promise.any(BROKERS.map(probe));
+        } catch (e) {}
+        if (cli) {
           if (net.role !== 'form') {
             cli.end(true);
             return;
@@ -3497,7 +3635,7 @@
           if (phase === 'anim' && r.animId !== net.animId) {
             net.animId = r.animId;
             clientAnim(r.dur);
-          }
+          } else if (phase === 'anim') settleCars(); // this move was already shown
         } else {
           menuOpen = false;
           net.lastPhase = '';
@@ -3506,14 +3644,27 @@
         renderSide();
         draw();
       }
+      // Guest: once a move has been shown, keep each car where it drove to. The host's states can
+      // still say "moving" for a moment after that (its own animation runs a little later); drawn
+      // as they are, the cars would jump back to the start of the move, then forward again.
+      function settleCars() {
+        for (const c of cars)
+          if (c.moved) {
+            c.t = c.dest.t;
+            c.moved = false;
+          }
+      }
+      let animRun = 0;
       function clientAnim(dur) {
         net.anim = true;
         const t0 = performance.now(),
-          id = raceId;
+          id = raceId,
+          run = ++animRun; // a newer animation makes this one's timer harmless
         const finish = () => {
-          if (!net.anim) return;
+          if (!net.anim || run !== animRun) return;
           net.anim = false;
           animU = null;
+          settleCars();
           while (net.q.length && !net.anim) applyState(net.q.shift());
           draw();
         };
@@ -3521,7 +3672,7 @@
           if (id === raceId) finish();
         }, dur + 400); // in case the tab is hidden and frames stop
         (function frame(now) {
-          if (id !== raceId || !net.anim) return;
+          if (id !== raceId || !net.anim || run !== animRun) return;
           animU = Math.max(0, Math.min(1, (now - t0) / dur));
           draw();
           if (animU < 1) requestAnimationFrame(frame);
