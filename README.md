@@ -97,12 +97,11 @@ a diagonal step therefore counts as about 1.4.
 | Course | Four built-in courses, plus any you have drawn |
 | Drivers | 1–6 cars; each can be a human or a bot |
 | Laps | 1, 2 or 3 |
-| Top speed | 4–8 steps per turn. 6 is standard, lower is easier, higher is harder |
-| Paper | Squares, hexagons, Penrose rhombs, kites & darts, or hats. Every course works on all of them. A close-up next to the options shows the paper at the chosen cell size, with a car and its options |
-| Cell size | 1× or 2×. Bigger cells make every step longer on the same course, so races are shorter. Top speed counts cells |
+| Top speed | 6, 7 or 8 steps per turn |
+| Paper | Squares, hexagons, Penrose rhombs, kites & darts, or hats. Every course works on all of them. A close-up next to the options shows the paper at the chosen tile size, with a car and its options |
+| Tile size | 1× or 2×. Bigger tiles make every step longer on the same course, so races are shorter. Top speed counts tiles |
 | Turns | All at once (secret picks), one by one (in a random order each round), or real time (online only) |
-| Allow coasting | Adds a ninth option: keep your momentum unchanged |
-| Move pad | Big buttons for touch screens (on by default on phones and tablets) |
+| Touch controls | Big buttons for touch screens (on by default on phones and tablets) |
 
 Moves that would hit a wall are always marked with a red cross.
 
@@ -116,11 +115,11 @@ to open during an online game.
   key. The dashed line shows where you would end up with no change. A red
   cross marks a move that would hit a wall.
 - **Touch:** tap a circle to select it (the line to it lights up), then tap it
-  again to go. Or use the **move pad** in the corner: its buttons are laid out
+  again to go. Or use the **touch controls** in the corner: its buttons are laid out
   like the circles around your car. Tap one to select, tap it again or press
   "go" to drive.
 - **Keyboard:** each circle shows its key. Keys follow the direction of the
-  option: `Q W E / A D / Z X C` like a compass, `S` coasts. The numpad works
+  option: `Q W E / A D / Z X C` like a compass. The numpad works
   too. On the tiling papers some options get extra letters (`R`, `F`, ...)
   when there are more than eight.
 - **Zoom and look around:** pinch or drag with your fingers, or on a laptop
@@ -170,7 +169,7 @@ drive straight through them. A loop may cross itself, but:
 
 A bot looks five turns ahead for the line that gains the most ground, and only
 accepts positions it could still brake to a stop from. Bots follow the same
-top speed, damage and coasting rules as humans and never see a human's hidden
+top speed and damage rules as humans and never see a human's hidden
 pick.
 
 ## Play online
