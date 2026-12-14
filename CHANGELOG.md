@@ -4,6 +4,14 @@ All notable changes to Pendrive Racing are listed here, newest first.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and version numbers follow [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Fixed
+- After a crash between moving cars, each car now stops on the last free
+  tile before the crash. Before, cars that met while following one line both
+  backed off together, sometimes all the way to where they started, and
+  their momentum was shared again at every step back.
+
 ## [0.2.0] - 2026-12-13
 
 ### Added
@@ -48,5 +56,6 @@ First numbered release.
 - Touch controls and pinch zoom for phones.
 - MIT licence.
 
+[Unreleased]: https://github.com/emgilfuster/pendrive-racing/compare/v0.2.0...HEAD
 [0.2.0]: https://github.com/emgilfuster/pendrive-racing/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/emgilfuster/pendrive-racing/releases/tag/v0.1.0

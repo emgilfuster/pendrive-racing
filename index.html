@@ -2819,6 +2819,9 @@
         }
         /* Two cars may not end on the same tile. Whoever drove onto a taken tile backs off to the
            previous tile along its own path (possibly again, until it is free).
+           - Cars already in the same crash that meet again while backing off (say a rear-end on one
+             line) are only being sorted into free tiles: the one that started nearest keeps the tile
+             and the others back off further. Their momentum is not shared a second time.
            - A car standing still there (no momentum) is like a wall for whoever drives into it.
            - Otherwise it is an inelastic crash between equal masses: momentum is shared and part of
              it is lost. Each car's momentum for next turn becomes v' = u - BOUNCE (v - u), where u is
@@ -2828,7 +2831,12 @@
           c.bumped = false; // hit while not moving this turn
           c.path = c.moved ? pathTiles(c.from.t, c.dest.t) : [c.t];
           c.pi = c.path.length - 1; // where along its path the car ends up
+          c.mates = new Set([c]); // the cars in the same crash as this one
         }
+        const join = (cs) => {
+          const m = new Set(cs.flatMap((c) => [...c.mates]));
+          for (const c of m) c.mates = m;
+        };
         const velOf = (c) => {
           if (c.crash === 'wall') return { x: 0, y: 0 };
           if (c.nv) return c.nv;
@@ -2847,8 +2855,22 @@
           const grp = [...at.values()].find((g) => g.length > 1);
           if (!grp) break;
           const X = grp[0].path[grp[0].pi],
-            backers = grp.filter((c) => c.pi > 0), // drove onto this tile (each car's start is its own)
-            v = new Map(grp.map((c) => [c, velOf(c)])),
+            backers = grp.filter((c) => c.pi > 0); // drove onto this tile (each car's start is its own)
+          if (grp.every((c) => c.mates === grp[0].mates)) {
+            // the same crash again, one tile further back: just find everyone a free tile
+            const best = Math.min(...backers.map((c) => c.pi)),
+              keep =
+                backers.length === grp.length && backers.filter((c) => c.pi === best).length === 1
+                  ? backers.find((c) => c.pi === best)
+                  : null;
+            for (const c of backers)
+              if (c !== keep) {
+                c.pi--;
+                c.dest = { t: c.path[c.pi] };
+              }
+            continue;
+          }
+          const v = new Map(grp.map((c) => [c, velOf(c)])),
             still = grp.filter((c) => !backers.includes(c) || c.crash === 'wall'),
             wall = still.some((c) => Math.hypot(v.get(c).x, v.get(c).y) < 1e-9);
           for (const c of backers) {
@@ -2858,6 +2880,7 @@
           }
           if (wall) {
             for (const c of backers) if (!c.crash) c.crash = 'wall';
+            join(backers);
             continue;
           }
           const ps = grp.filter((c) => c.crash !== 'wall'),
@@ -2869,6 +2892,7 @@
             if (c.moved) c.crash = c.crash || 'car';
             else c.bumped = true;
           }
+          join(grp);
         }
         net.animId++;
         renderSide();
