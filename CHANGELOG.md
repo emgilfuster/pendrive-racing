@@ -6,6 +6,10 @@ and version numbers follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- Fast replay: when a race is over, the results offer a quick replay of the
+  whole race, about 0.4 seconds a round. It works for online guests too.
+
 ### Fixed
 - After a crash between moving cars, each car now stops on the last free
   tile before the crash. Before, cars that met while following one line both

@@ -130,6 +130,10 @@ to open during an online game.
   all your options.
 - **Esc** or the **☰** button opens the pause menu: resume, redo this round's
   picks, restart, or exit to setup.
+- **Fast replay:** when the race is over, **▶ fast replay** in the results
+  plays the whole race again at about 0.4 seconds a round, crashes included.
+  Pause it, or stop it with **✕ stop** or **Esc**. Online guests can watch it
+  too, each on their own screen.
 
 ## Drawing a course
 

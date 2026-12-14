@@ -1545,6 +1545,8 @@
         hover = null,
         results = [],
         marks = [],
+        hist = [], // one frame per move, for the replay
+        replay = null, // the replay being shown: { k: frame position, run, paused }
         raceId = 0,
         animU = null,
         note = '';
@@ -2068,6 +2070,13 @@
       function wantCam() {
         if (mode !== 'race') return { x: W / 2, y: H / 2, s: fit * dpr };
         if (manual) return manual;
+        if (replay) {
+          // keep every car that is still racing in view
+          const pts = cars.map((c) => replayCar(c.i)).filter((p) => !p.f);
+          return pts.length && needZoom
+            ? frameBox(pts, 3 * cfg.cell)
+            : { x: W / 2, y: H / 2, s: fit * dpr };
+        }
         if (needZoom) {
           const p = picker();
           if (p)
@@ -2155,7 +2164,8 @@
           // pen trails
           for (const c of cars) {
             const col = COLORS[c.i].c,
-              P = carPos(c);
+              P = replay ? replayCar(c.i) : carPos(c),
+              trail = replay ? replayTrail(c.i) : c.trail;
             g.strokeStyle = col;
             g.fillStyle = col;
             g.lineWidth = 0.07;
@@ -2163,17 +2173,17 @@
             g.lineJoin = 'round';
             g.globalAlpha = 0.5;
             g.beginPath();
-            c.trail.forEach((p, i) => (i ? g.lineTo(p.x, p.y) : g.moveTo(p.x, p.y)));
+            trail.forEach((p, i) => (i ? g.lineTo(p.x, p.y) : g.moveTo(p.x, p.y)));
             g.lineTo(P.x, P.y);
             g.stroke();
-            for (const p of c.trail) {
+            for (const p of trail) {
               g.beginPath();
               g.arc(p.x, p.y, 0.1, 0, 7);
               g.fill();
             }
           }
           // crash scribbles
-          for (const m of marks) {
+          for (const m of replay ? replayMarks() : marks) {
             g.strokeStyle = COLORS[m.i].c;
             g.globalAlpha = 0.85;
             g.lineWidth = 0.08;
@@ -2187,7 +2197,7 @@
             g.stroke();
           }
           // the picking player's options; a red cross marks a move that would hit a wall
-          const pk = picker();
+          const pk = replay ? null : picker();
           if (pk) {
             const c = pk,
               col = COLORS[c.i].c,
@@ -2253,6 +2263,11 @@
           }
           // cars
           for (const c of cars) {
+            if (replay) {
+              const P = replayCar(c.i);
+              drawCar(g, P.x, P.y, P.a, c.i, P.d, P.f ? 0.3 : 1);
+              continue;
+            }
             const P = carPos(c);
             drawCar(g, P.x, P.y, c.ang, c.i, c.damage, c.finished ? 0.3 : 1);
             if (!c.finished && c.repair > 0 && animU == null) {
@@ -2704,6 +2719,9 @@
         round = 1;
         results = [];
         marks = [];
+        replay = null;
+        hist = [];
+        record([]);
         animU = null;
         note = '';
         menuOpen = false;
@@ -2916,11 +2934,120 @@
         })(t0);
       }
 
+      /* ============================================================ replay
+         Every move adds a frame: where each car is, which way it points, its damage, and the crash
+         point if it crashed on the way. The replay redraws those frames quickly, about 0.4 s a round. */
+      function record(movers) {
+        hist.push({
+          r: round,
+          m: marks.length,
+          c: cars.map((c) => {
+            const p = LP(c),
+              f = { x: r3(p.x), y: r3(p.y), a: r3(c.ang), d: c.damage };
+            if (c.finished) f.f = 1;
+            if (movers.includes(c) && c.crash && c.hit) f.h = { x: r3(c.hit.x), y: r3(c.hit.y) };
+            return f;
+          }),
+        });
+      }
+      const ROUND_MS = 400; // replay time for one round
+      function stepMs(k) {
+        // how long the replay spends going from frame k to frame k+1: a round's moves share ROUND_MS
+        const r = hist[k + 1].r;
+        let n = 0;
+        for (const f of hist) if (f.r === r) n++;
+        return Math.max(60, ROUND_MS / n);
+      }
+      function startReplay() {
+        if (hist.length < 2) return;
+        const run = { k: 0, paused: false, shown: -1 };
+        replay = run;
+        menuOpen = false;
+        manual = null;
+        let last = performance.now();
+        (function frame(now) {
+          if (replay !== run) return;
+          if (!run.paused) {
+            let dt = now - last;
+            while (dt > 0 && run.k < hist.length - 1) {
+              const k = Math.floor(run.k),
+                ms = stepMs(k),
+                left = (k + 1 - run.k) * ms;
+              if (dt >= left) {
+                run.k = k + 1;
+                dt -= left;
+              } else {
+                run.k += dt / ms;
+                dt = 0;
+              }
+            }
+          }
+          last = now;
+          const r = hist[Math.min(hist.length - 1, Math.ceil(run.k))].r;
+          if (r !== run.shown) {
+            run.shown = r;
+            renderSide();
+          }
+          draw();
+          if (run.k >= hist.length - 1) {
+            setTimeout(() => replay === run && stopReplay(), 700);
+            return;
+          }
+          requestAnimationFrame(frame);
+        })(last);
+      }
+      function stopReplay() {
+        if (!replay) return;
+        replay = null;
+        manual = null;
+        if (mode === 'race' && phase === 'over') menuOpen = true;
+        renderSide();
+        draw();
+      }
+      function replayCar(i) {
+        // where car i is at the replay's current moment: { x, y, a, d, f }
+        const k = Math.min(Math.floor(replay.k), hist.length - 2),
+          u = replay.k - k,
+          A = hist[k].c[i],
+          B = hist[k + 1].c[i];
+        if (!B.h) {
+          const e = ease(u);
+          return { x: A.x + (B.x - A.x) * e, y: A.y + (B.y - A.y) * e, a: B.a, d: A.d, f: A.f };
+        }
+        if (u < 0.55) {
+          const e = (u / 0.55) ** 2;
+          return { x: A.x + (B.h.x - A.x) * e, y: A.y + (B.h.y - A.y) * e, a: B.a, d: A.d, f: A.f };
+        }
+        const e = ease((u - 0.55) / 0.45);
+        return {
+          x: B.h.x + (B.x - B.h.x) * e,
+          y: B.h.y + (B.y - B.h.y) * e,
+          a: B.a,
+          d: B.d,
+          f: A.f,
+        };
+      }
+      function replayTrail(i) {
+        const out = [];
+        for (let k = 0; k <= Math.min(Math.floor(replay.k), hist.length - 1); k++) {
+          const p = hist[k].c[i],
+            q = out[out.length - 1];
+          if (!q || q.x !== p.x || q.y !== p.y) out.push({ x: p.x, y: p.y });
+        }
+        return out;
+      }
+      function replayMarks() {
+        const k = Math.min(Math.floor(replay.k), hist.length - 2);
+        return marks.slice(0, replay.k - k > 0.55 ? hist[k + 1].m : hist[k].m);
+      }
+
       function applyMoves() {
         const target = cfg.laps * track.L,
-          done = [];
+          done = [],
+          movedNow = [];
         for (const c of cars)
           if (!c.finished && c.moved) {
+            movedNow.push(c);
             const old = c.cum;
             c.t = c.dest.t;
             const lastP = c.trail[c.trail.length - 1],
@@ -2968,6 +3095,7 @@
             results.push(c);
             c.finished.place = results.length;
           });
+        record(movedNow);
         afterMoves();
       }
 
@@ -3070,6 +3198,9 @@
           hud.innerHTML = '';
           paintMini();
           drawSwatch();
+        } else if (mode === 'race' && replay) {
+          side.innerHTML = '';
+          hud.innerHTML = `<div class="msg">▶ replay · round ${replay.shown < 0 ? 1 : replay.shown}</div><span style="flex:1"></span><button data-act="rppause">${replay.paused ? '▶ play' : '⏸ pause'}</button><button data-act="rpstop" title="stop the replay (Esc)">✕ stop</button>`;
         } else if (mode === 'race') {
           const pk = picker(),
             cur = pk || (phase === 'pick' && cfg.seq && !cfg.rt ? queue[qi] : null);
@@ -3111,9 +3242,9 @@
             if (guest)
               m +=
                 note17('Waiting for the host to start the next race…') +
-                `<button data-act="resume">look at the page</button><button data-act="leave">leave online game</button></div>`;
+                `<button data-act="replay">▶ fast replay</button><button data-act="resume">look at the page</button><button data-act="leave">leave online game</button></div>`;
             else
-              m += `<button class="on" data-act="go">race again</button><button data-act="resume">look at the page</button><button data-act="quit">back to setup</button></div>`;
+              m += `<button class="on" data-act="go">race again</button><button data-act="replay">▶ fast replay</button><button data-act="resume">look at the page</button><button data-act="quit">back to setup</button></div>`;
           } else {
             m = `<div class="card"><h2>Paused · round ${round}</h2><button class="on" data-act="resume">resume</button><button data-act="help">how to play</button>`;
             if (
@@ -3248,6 +3379,19 @@
           showHelp(false);
           return;
         }
+        if (act === 'replay') {
+          startReplay();
+          return;
+        }
+        if (act === 'rpstop') {
+          stopReplay();
+          return;
+        }
+        if (act === 'rppause') {
+          if (replay) replay.paused = !replay.paused;
+          renderSide();
+          return;
+        }
         if (act === 'course') selectCourse(i);
         else if (act === 'del') {
           customs.splice(i - BUILTIN.length, 1);
@@ -3329,6 +3473,7 @@
           return;
         } else if (act === 'bot') cfg.bots[i] = !cfg.bots[i];
         else if (act === 'quit') {
+          replay = null;
           raceId++;
           animU = null;
           menuOpen = false;
@@ -3834,6 +3979,7 @@
             queue: queue.map((c) => c.i),
             marks,
             results: results.map((c) => c.i),
+            hist: phase === 'over' ? hist : undefined, // for the replay, sent once the race is over
             raceId,
             animId: net.animId,
             dur: cfg.seq ? 450 : 700,
@@ -3843,7 +3989,7 @@
       let syncT = 0;
       function netSync() {
         // coalesce: one message per burst of changes
-        if (net.role !== 'host' || !net.cli || syncT) return;
+        if (net.role !== 'host' || !net.cli || syncT || replay) return; // a replay changes nothing to send
         syncT = setTimeout(() => {
           syncT = 0;
           if (net.role === 'host' && net.cli) pub('/down', snapshot());
@@ -4039,9 +4185,13 @@
           queue = r.queue.map((i) => cars[i]);
           marks = r.marks;
           results = r.results.map((i) => cars[i]);
+          hist = r.hist || hist;
+          if (phase !== 'over') replay = null;
           if (r.raceId !== net.raceId) {
             net.raceId = r.raceId;
             raceId++;
+            replay = null;
+            hist = r.hist || [];
             manual = null;
             menuOpen = false;
             net.animId = -1;
@@ -4054,6 +4204,7 @@
           } else if (phase === 'anim') settleCars(); // this move was already shown
         } else {
           menuOpen = false;
+          replay = null;
           net.lastPhase = '';
         }
         if (rebuild) buildStatic();
@@ -4372,6 +4523,10 @@
         if ($('#help').className === 'open') {
           if (e.key === 'Escape') showHelp(false);
           return; // keys do nothing else while the rules are open
+        }
+        if (e.key === 'Escape' && replay) {
+          stopReplay();
+          return;
         }
         if (e.key === 'Escape' && mode === 'race') {
           toggleMenu(!menuOpen);
