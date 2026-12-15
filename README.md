@@ -155,24 +155,27 @@ line you drew, in the direction you drew it, and a lap counts when you have
 gone the full length of that line. Bots aim for the same thing: ground gained
 along the line, not distance travelled.
 
-To work this out after each move, the game looks only at the part of the
-line near where you were. That is what makes crossings work, as long as cars
-drive straight through them. A loop may cross itself, but:
+To work this out, the game follows each move along the road in small steps,
+staying on the stretch of line you were on. So at a crossing you stay on your
+own stretch, and cutting across, or reversing out of, a loop does not count as
+driving it. If you turn onto another stretch, your progress stops counting
+until you are back where you left the line. A loop may cross itself, but:
 
 - **Do** cross at a clear angle, close to a right angle.
 - **Do** leave a gap between parts of the road that pass close to each other.
   Where two stretches touch or run side by side, a car can hop from one to the
   other.
 - **Don't** let a crossing be a tempting shortcut. Crossings are open
-  junctions, so a car can turn there. If it turns onto a part of the road far
-  ahead along the line, the game keeps measuring it against the old stretch,
-  and progress, laps and bots get confused.
+  junctions, so a car can turn there, but it gains nothing until it comes
+  back to where it left the line. A tempting wrong turn just costs time.
 - **Don't** put a crossing right next to the start line.
 
 ## Bots
 
 A bot looks five turns ahead for the line that gains the most ground, and only
-accepts positions it could still brake to a stop from. Bots follow the same
+accepts positions it could still brake to a stop from. A bot that ends up off
+its stretch of the line (after a crash or a bump at a crossing) drives back to
+where it left it, then carries on. Bots follow the same
 top speed and damage rules as humans and never see a human's hidden
 pick.
 

@@ -11,6 +11,12 @@ and version numbers follow [Semantic Versioning](https://semver.org/).
   whole race, about 0.4 seconds a round. It works for online guests too.
 
 ### Fixed
+- Progress is now measured by following each move along the road, so at a
+  crossing a car stays on its own stretch. Before, on courses with tight
+  loops, cutting across or reversing out of a loop could count as driving
+  it, and bots used that trick.
+- A bot that ends up on the wrong stretch of road drives back to where it
+  left the line, instead of wandering forever.
 - After a crash between moving cars, each car now stops on the last free
   tile before the crash. Before, cars that met while following one line both
   backed off together, sometimes all the way to where they started, and
