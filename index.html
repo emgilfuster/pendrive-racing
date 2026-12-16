@@ -2091,13 +2091,8 @@
       function wantCam() {
         if (mode !== 'race') return { x: W / 2, y: H / 2, s: fit * dpr };
         if (manual) return manual;
-        if (replay) {
-          // keep every car that is still racing in view
-          const pts = cars.map((c) => replayCar(c.i)).filter((p) => !p.f);
-          return pts.length && needZoom
-            ? frameBox(pts, 3 * cfg.cell)
-            : { x: W / 2, y: H / 2, s: fit * dpr };
-        }
+        // the replay shows the whole page; zooming in by hand still works
+        if (replay) return { x: W / 2, y: H / 2, s: fit * dpr };
         if (needZoom) {
           const p = picker();
           if (p)
