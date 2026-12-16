@@ -6,10 +6,13 @@ and version numbers follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-16
+
 ### Added
 - Fast replay: when a race is over, the results offer a quick replay of the
   whole race, about 0.4 seconds a round. All cars drive at once in one smooth
-  motion, even after one-by-one or real-time races. It works for online guests too.
+  motion, even after one-by-one or real-time races, with the whole page in
+  view. It works for online guests too.
 
 ### Fixed
 - Progress is now measured by following each move along the road, so at a
@@ -67,6 +70,7 @@ First numbered release.
 - Touch controls and pinch zoom for phones.
 - MIT licence.
 
-[Unreleased]: https://github.com/emgilfuster/pendrive-racing/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/emgilfuster/pendrive-racing/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/emgilfuster/pendrive-racing/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/emgilfuster/pendrive-racing/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/emgilfuster/pendrive-racing/releases/tag/v0.1.0
