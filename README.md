@@ -58,14 +58,21 @@ Then visit <http://localhost:8765>.
   counts as a wall for whoever drives into it. The standing car is not
   moved or penalised.
 - **Two moving cars:** if cars end a move on the same square, they crash and
-  bounce. They settle on free squares around the crash square, each nudged
-  the way its new momentum points (never through a wall), and their
+  bounce. Each one stops on the last free square before the crash, and their
   momentum is shared like in a real (dissipative) collision: with u the
   average velocity of the cars in the crash, each car's momentum for the next
   turn becomes u − ½ (v − u), where v is the move it was making. Head-on at
   equal speed, both roll back at half speed; in a rear-end crash the car in
   front gets shoved forward and the one behind slows down. Nobody goes to the
   pits. Paths that only cross do not count.
+- **Bumpy cars** (a setup option, off by default): after a crash between
+  moving cars, the cars settle on the squares around the crash square
+  instead, each nudged the way its new momentum points, never through a wall,
+  and preferring squares from which it can still steer clear of the wall. A
+  car that lands on another moving car's square shoves it: the two share
+  momentum the same way, and the shoved car settles around its own square,
+  possibly shoving the next one. However long the chain, each car takes at
+  most one damage point per turn. Cars standing still are never shoved.
 - Every crash costs one damage point. Each damage point lowers your top speed
   by 1 for the rest of the race, down to a minimum of 2.
 
@@ -102,6 +109,7 @@ a diagonal step therefore counts as about 1.4.
 | Paper | Squares, hexagons, Penrose rhombs, kites & darts, or hats. Every course works on all of them. A close-up next to the options shows the paper at the chosen tile size, with a car and its options |
 | Tile size | 1× or 2×. Bigger tiles make every step longer on the same course, so races are shorter. Top speed counts tiles |
 | Turns | All at once (secret picks), one by one (in a random order each round), or real time (online only) |
+| Bumpy cars | Crashed cars settle around the crash and shove the cars next to them, in a chain (see Crashing). Off by default |
 | Touch controls | Big buttons for touch screens (on by default on phones and tablets) |
 
 Moves that would hit a wall are always marked with a red cross.

@@ -621,7 +621,8 @@
          GLOSSARY OF SHORT NAMES
            W, H        page size in squares (64 x 40); page units are squares
            cfg         setup options: course, n (number of cars), laps, top (top speed), paper,
-                       cell (cell size), seq (one-by-one turns), coast, pad, bots[], owners[], names[]
+                       cell (cell size), seq (one-by-one turns), coast, bumpy (bumpy cars), pad, bots[],
+                       owners[], names[]
            BD          the current board: { kind, unit, tiles, at(x,y), find(x,y), lattice }
                        tiles[id] = { x, y, poly, nb } (centre, outline, ids of touching tiles)
            TL(id)      the tile with that id;  LP(o) the centre of o.t as { x, y }
@@ -1551,6 +1552,7 @@
         rt: false, // real-time turns (online only): each pick moves as soon as it is made
         bots: [false, false, false, false, false, false],
         coast: false,
+        bumpy: false, // bumpy cars: crashed cars shove the cars next to them, in a cascade
         pad: matchMedia('(pointer:coarse)').matches,
         owners: [null, null, null, null, null, null],
         names: COLORS.map((c) => c.name),
@@ -2398,11 +2400,16 @@
           A = TL(c.t),
           cap = topSpeed(c),
           out = [];
-        for (const id of cfg.coast ? TL(aim).nb.concat([aim]) : TL(aim).nb) {
+        const ids = cfg.coast ? TL(aim).nb.concat([aim]) : TL(aim).nb,
+          spd = (id) => vlen(TL(id).x - A.x, TL(id).y - A.y),
+          // after a crash the momentum can be so far above the (now lower) top speed that no option
+          // is allowed: then the car brakes as hard as it can
+          lim = Math.max(cap, Math.min(...ids.map(spd)));
+        for (const id of ids) {
           const t = TL(id),
             vx = t.x - A.x,
             vy = t.y - A.y;
-          if (vlen(vx, vy) > cap + 1e-6) continue;
+          if (vlen(vx, vy) > lim + 1e-6) continue;
           out.push({
             t: id,
             X: t.x,
@@ -2859,7 +2866,9 @@
         else nextPicker();
       }
       const BOUNCE = 0.5; // 0: cars stick together, 1: perfect bounce
-      const CRASH_PUSH = 0.25; // how strongly a crashed car is placed the way its new momentum points
+      const CRASH_PUSH = 0.25; // bumpy cars: how strongly a crashed car is placed the way it now heads
+      const DOOMED_COST = 3; // bumpy cars: how much a tile that leads straight into the wall is avoided
+      const SHOVE_COST = 0.3; // bumpy cars: how much a free tile is preferred over shoving a car off one
       // the tiles a move passes through, in order, from where it starts to where it ends
       function pathTiles(a, b) {
         const A = TL(a),
@@ -2873,12 +2882,15 @@
         if (out[out.length - 1] !== b) out.push(b);
         return out;
       }
-      function crashSpots(X, cs, taken) {
-        /* Where the cars cs that crashed together on tile X end up: free tiles within two steps of
-           X that can be reached from X without crossing a wall. Each tile costs its distance from X
+      function crashSpots(X, cs, occ, canShove) {
+        /* Bumpy cars: where the cars cs that crashed together on tile X end up. They may take tiles
+           within two steps of X that can be reached from X without crossing a wall, and that are
+           free or hold a car they can shove (occ: tile -> car). Each tile costs its distance from X
            minus a bonus for lying the way the car's new momentum points, so a rear-ended car is
            shoved on, a car that ran into someone stays close, and in a head-on crash they bounce
-           apart. The cheapest way to place everyone wins. Returns a Map car -> tile, or null. */
+           apart; a free tile is a little cheaper than shoving someone, and a tile from which the
+           car could not avoid the wall next turn is much dearer. The cheapest way to place everyone
+           wins. Returns a Map car -> tile, or null. */
         const P = LP({ t: X }),
           u = BD.unit,
           cand = [X],
@@ -2896,12 +2908,30 @@
           ring = next;
         }
         buildFast(track); // segOk reads the road map the bots use
-        const free = cand.filter((t) => !taken.has(t) && (t === X || segOk(X, t)));
+        const free = cand.filter(
+          (t) => (t === X || segOk(X, t)) && (!occ.has(t) || canShove(occ.get(t))),
+        );
+        const doomed = (c, t) => {
+          // with its new momentum on tile t, would every option next turn hit the wall?
+          const A = TL(t),
+            aim = BD.find(A.x + c.nv.x, A.y + c.nv.y),
+            cap = Math.max(2, cfg.top - c.damage - 1) + 1e-6;
+          for (const id of TL(aim).nb) {
+            const E = TL(id);
+            if (vlen(E.x - A.x, E.y - A.y) <= cap && !tracePath({ t }, id).crashed) return false;
+          }
+          return true;
+        };
         const cost = (c, t) => {
           const Q = LP({ t }),
             dx = Q.x - P.x,
             dy = Q.y - P.y;
-          return Math.hypot(dx, dy) / u - (CRASH_PUSH * (dx * c.nv.x + dy * c.nv.y)) / (u * u);
+          return (
+            Math.hypot(dx, dy) / u -
+            (CRASH_PUSH * (dx * c.nv.x + dy * c.nv.y)) / (u * u) +
+            (occ.has(t) ? SHOVE_COST : 0) +
+            (doomed(c, t) ? DOOMED_COST : 0)
+          );
         };
         let best = null,
           bestCost = Infinity;
@@ -2968,8 +2998,12 @@
            - Otherwise it is an inelastic crash between equal masses: momentum is shared and part of
              it is lost. Each car's momentum for next turn becomes v' = u - BOUNCE (v - u), where u is
              the average velocity of the cars in the crash. They lose 1 top speed but skip no turns.
-             The cars that drove in are then spread over the free tiles around the crash tile, each
-             nudged the way its new momentum points (see crashSpots), never through a wall.
+             The cars that drove in back off along their own paths, like after any crash.
+           - With bumpy cars on, they instead settle on the tiles around the crash tile, each nudged
+             the way its new momentum points (see crashSpots), never through a wall. A car that lands
+             on another car's tile shoves it: the two share momentum and the shoved car settles
+             around its own tile, possibly shoving the next one. However many shoves, each car takes
+             1 damage per turn at most.
            - Cars already in the same crash that meet again while backing off are only being sorted
              into free tiles: the one that started nearest keeps the tile and the others back off
              further. Their momentum is not shared a second time. */
@@ -2979,6 +3013,7 @@
           c.path = c.moved ? pathTiles(c.from.t, c.dest.t) : [c.t];
           c.pi = c.path.length - 1; // where along its path the car ends up
           c.mates = new Set([c]); // the cars in the same crash as this one
+          c.shoved = false; // bumpy cars: pushed off its tile by another car this turn
         }
         const join = (cs) => {
           const m = new Set(cs.flatMap((c) => [...c.mates]));
@@ -2992,6 +3027,91 @@
             E = TL(c.pick.t);
           return { x: E.x - A.x, y: E.y - A.y };
         };
+        const share = (va, vb) => {
+          // a crash between two cars of equal mass: each one's momentum afterwards
+          const ux = (va.x + vb.x) / 2,
+            uy = (va.y + vb.y) / 2;
+          return [
+            { x: ux - BOUNCE * (va.x - ux), y: uy - BOUNCE * (va.y - uy) },
+            { x: ux - BOUNCE * (vb.x - ux), y: uy - BOUNCE * (vb.y - uy) },
+          ];
+        };
+        const bumpySettle = (X, cs0) => {
+          // bumpy cars: settle the cars cs0 that crashed on X, shoving whoever they land on
+          const pinned = new Set(), // cars that turned out to have nowhere to go: they are not shoved
+            todo = [{ at: X, cs: cs0 }],
+            orig = new Map(cs0.map((c) => [c, { path: c.path, pi: c.pi }]));
+          for (let n = 0; todo.length && n < 60; n++) {
+            const job = todo.shift(),
+              cs = job.cs,
+              occ = new Map();
+            for (const c of live) if (!cs.includes(c)) occ.set(c.path[c.pi], c);
+            const canShove = (q) =>
+              !pinned.has(q) &&
+              !q.finished &&
+              q.mates !== cs[0].mates &&
+              q.crash !== 'wall' &&
+              vlen(velOf(q).x, velOf(q).y) > 1e-9;
+            let undo = null;
+            if (job.by) {
+              // job.by landed on this car's tile: they share momentum before it is placed
+              const q = cs[0],
+                c = job.by;
+              undo = {
+                q: {
+                  nv: q.nv,
+                  crash: q.crash,
+                  hit: q.hit,
+                  moved: q.moved,
+                  bumped: q.bumped,
+                  shoved: q.shoved,
+                },
+                cnv: c.nv,
+              };
+              [c.nv, q.nv] = share(c.nv, velOf(q));
+              if (!q.hit) q.hit = LP({ t: job.at });
+              q.crash = q.crash || 'car';
+              q.shoved = true;
+              q.moved = true; // a car that had not moved this turn is moved by the shove
+              q.bumped = false;
+            }
+            const spots = crashSpots(job.at, cs, occ, canShove);
+            if (!spots) {
+              if (!job.by) {
+                if (n === 0) return false; // nowhere to go: back off along the paths instead
+                // (very rare) a car moved aside for a shove found nowhere else: it backs off along its
+                // own path if it drove in; a car shoved before stays where it was shoved to
+                for (const c of cs)
+                  if (orig.has(c)) {
+                    c.path = orig.get(c).path;
+                    c.pi = Math.max(0, orig.get(c).pi - 1);
+                    c.dest = { t: c.path[c.pi] };
+                  }
+                continue;
+              }
+              // the shoved car cannot move: put things back, and settle the shover elsewhere
+              const q = cs[0];
+              Object.assign(q, undo.q);
+              job.by.nv = undo.cnv;
+              pinned.add(q);
+              todo.push({ at: job.from, cs: [job.by], from: job.from });
+              continue;
+            }
+            for (const c of cs) {
+              const t = spots.get(c),
+                q = occ.get(t);
+              c.path = [t];
+              c.pi = 0; // settled: it does not back off any further this turn
+              c.dest = { t };
+              if (q) {
+                join([c, q]);
+                todo.push({ at: t, cs: [q], by: c, from: job.at });
+              }
+            }
+          }
+          return true;
+        };
+        const stuck = new Set(); // tiles where cars could not be sorted out (should never happen)
         for (let guard = 0; guard < 500; guard++) {
           const at = new Map();
           for (const c of live) {
@@ -2999,10 +3119,15 @@
             if (!at.has(k)) at.set(k, []);
             at.get(k).push(c);
           }
-          const grp = [...at.values()].find((g) => g.length > 1);
-          if (!grp) break;
+          const hit = [...at.entries()].find(([k, g]) => g.length > 1 && !stuck.has(k));
+          if (!hit) break;
+          const grp = hit[1];
           const X = grp[0].path[grp[0].pi],
             backers = grp.filter((c) => c.pi > 0); // drove onto this tile (each car's start is its own)
+          if (!backers.length) {
+            stuck.add(X); // nobody here can back off any further
+            continue;
+          }
           if (grp.every((c) => c.mates === grp[0].mates)) {
             // the same crash again, one tile further back: just find everyone a free tile
             const best = Math.min(...backers.map((c) => c.pi)),
@@ -3043,18 +3168,7 @@
             else c.bumped = true;
           }
           join(grp);
-          // the cars that drove in settle on free tiles around X; a car already standing on X stays
-          const taken = new Set(live.filter((c) => !backers.includes(c)).map((c) => c.path[c.pi])),
-            spots = crashSpots(X, backers, taken);
-          if (!spots) {
-            backOff(backers); // nowhere free nearby: back off along their paths as before
-            continue;
-          }
-          for (const c of backers) {
-            c.path = [spots.get(c)];
-            c.pi = 0; // settled: it will not be moved again this turn
-            c.dest = { t: c.path[0] };
-          }
+          if (!cfg.bumpy || !bumpySettle(X, backers)) backOff(backers);
         }
         net.animId++;
         renderSide();
@@ -3326,7 +3440,7 @@
                   : "host's device";
           h += `<div class="row"><img src="${sprite(i, 0).toDataURL()}" style="width:28px;height:18px;image-rendering:pixelated"><b style="color:${COLORS[i].d}">${esc(cfg.names[i] || COLORS[i].name)}</b><span class="muted">${who}</span></div>`;
         }
-        h += `<h2>&nbsp;</h2><p style="line-height:20px">${cfg.laps} lap${cfg.laps > 1 ? 's' : ''} · top speed ${cfg.top} · ${PAPERS[cfg.paper]} · tiles ${cfg.cell}× · ${cfg.rt ? 'real time' : cfg.seq ? 'one by one' : 'all at once'}</p>`;
+        h += `<h2>&nbsp;</h2><p style="line-height:20px">${cfg.laps} lap${cfg.laps > 1 ? 's' : ''} · top speed ${cfg.top} · ${PAPERS[cfg.paper]} · tiles ${cfg.cell}× · ${cfg.rt ? 'real time' : cfg.seq ? 'one by one' : 'all at once'}${cfg.bumpy ? ' · bumpy cars' : ''}</p>`;
         h +=
           note17('Waiting for the host to start the race…') +
           `<button data-act="leave">leave</button>`;
@@ -3366,6 +3480,7 @@
             )
             .join('')}</div>`;
           h += `<h2>Tile size <span class="muted">${cfg.cell > 1 ? 'shorter race' : ''}</span></h2><div class="row">${[1, 2].map((n) => `<button class="${cfg.cell === n ? 'on' : ''}" data-act="cell" data-i="${n}">${n}×</button>`).join('')}</div></div><canvas id="swatch" title="a close-up of the paper, with a car and its options"></canvas></div>`;
+          h += `<div><label title="a crash shoves the cars next to it, which can shove others in turn"><input type="checkbox" data-opt="bumpy" ${cfg.bumpy ? 'checked' : ''}> bumpy cars</label></div>`;
           h += `<div><label><input type="checkbox" data-opt="pad" ${cfg.pad ? 'checked' : ''}> touch controls (big buttons)</label></div>`;
           h += `<button class="big" data-act="go">Start race!</button>`;
           h += onlineHtml();
@@ -3699,7 +3814,10 @@
           cfg.names[+t.dataset.name] = t.value;
           netSync();
         } else if (t.dataset.opt === 'coast') cfg.coast = t.checked;
-        else if (t.dataset.opt === 'pad') cfg.pad = t.checked;
+        else if (t.dataset.opt === 'bumpy') {
+          cfg.bumpy = t.checked;
+          netSync();
+        } else if (t.dataset.opt === 'pad') cfg.pad = t.checked;
         else if (t.dataset.opt === 'jcode') net.joinCode = t.value.toUpperCase();
         else if (t.dataset.opt === 'jname') net.joinName = t.value;
         else if (t.dataset.opt === 'edname') ed.name = t.value;
@@ -4132,6 +4250,7 @@
             seq: cfg.seq,
             rt: cfg.rt,
             coast: cfg.coast,
+            bumpy: cfg.bumpy,
             n: cfg.n,
             names: cfg.names,
             bots: cfg.bots,
@@ -4487,7 +4606,8 @@
           <h2>Crashes</h2>
           <ul>
             <li><b>Wall</b> (or a car standing still): you stop at the edge, sit in the pits for half your speed in turns, and lose 1 top speed.</li>
-            <li><b>Two moving cars</b> that end on the same spot bounce: they share their momentum and lose some of it, settle on free spots around the crash, each nudged the way it is now heading, and each loses 1 top speed. Nobody goes to the pits.</li>
+            <li><b>Two moving cars</b> that end on the same spot bounce: each stops just short, they share their momentum and lose some of it, and each loses 1 top speed. Nobody goes to the pits.</li>
+            <li><b>Bumpy cars</b> (a setup option): crashed cars land around the crash instead, nudged the way they are now heading, and shove any moving car they land on, which can shove the next one. Each car loses at most 1 top speed per turn.</li>
           </ul>
           <h2>Tiling papers</h2>
           <p>On Penrose and hat paper the tiles never repeat. Your car sits inside a tile, and your momentum is the arrow from the tile you came from to the tile you are on. The tile under the tip of that arrow is outlined; your options are all the tiles touching it. Speeds are no longer whole numbers.</p>
