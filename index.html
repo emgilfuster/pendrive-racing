@@ -3047,7 +3047,8 @@
         let last = performance.now();
         (function frame(now) {
           if (replay !== run) return;
-          if (!run.paused) run.k = Math.min(end, run.k + (now - last) / ROUND_MS);
+          // the first animation frame can carry a timestamp slightly before `last`: never go back
+          if (!run.paused) run.k = Math.min(end, run.k + Math.max(0, now - last) / ROUND_MS);
           last = now;
           const r = run.pts[Math.min(end, Math.ceil(run.k))].r;
           if (r !== run.shown) {
@@ -3077,7 +3078,7 @@
         // and a bounce back.
         const pts = replay.pts,
           n = pts.length - 1,
-          k = Math.min(Math.floor(replay.k), n - 1),
+          k = Math.max(0, Math.min(Math.floor(replay.k), n - 1)),
           u = replay.k - k,
           A = pts[k].c[i],
           B = pts[k + 1].c[i];
