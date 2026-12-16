@@ -8,7 +8,8 @@ and version numbers follow [Semantic Versioning](https://semver.org/).
 
 ### Added
 - Fast replay: when a race is over, the results offer a quick replay of the
-  whole race, about 0.4 seconds a round. It works for online guests too.
+  whole race, about 0.4 seconds a round. All cars drive at once in one smooth
+  motion, even after one-by-one or real-time races. It works for online guests too.
 
 ### Fixed
 - Progress is now measured by following each move along the road, so at a

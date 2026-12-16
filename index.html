@@ -3003,7 +3003,7 @@
 
       /* ============================================================ replay
          Every move adds a frame: where each car is, which way it points, its damage, and the crash
-         point if it crashed on the way. The replay redraws those frames quickly, about 0.4 s a round. */
+         point if it crashed on the way. The replay plays the race back smoothly, about 0.4 s a round. */
       function record(movers) {
         hist.push({
           r: round,
@@ -3018,45 +3018,44 @@
         });
       }
       const ROUND_MS = 400; // replay time for one round
-      function stepMs(k) {
-        // how long the replay spends going from frame k to frame k+1: a round's moves share ROUND_MS
-        const r = hist[k + 1].r;
-        let n = 0;
-        for (const f of hist) if (f.r === r) n++;
-        return Math.max(60, ROUND_MS / n);
+      function replayPlan() {
+        // One point per round and car: where the car stood at the end of that round, and the crash
+        // point if it crashed during it. In one-by-one and real-time races a round's moves are merged,
+        // so in the replay every car drives at the same time, as one smooth motion.
+        const pts = [hist[0]];
+        for (let k = 1; k < hist.length; k++) {
+          const f = hist[k],
+            last = pts[pts.length - 1];
+          if (pts.length > 1 && last.r === f.r) {
+            // same round as the previous frame: keep each car's crash point, take the newer state
+            pts[pts.length - 1] = {
+              r: f.r,
+              m: f.m,
+              c: f.c.map((c, i) => (last.c[i].h && !c.h ? { ...c, h: last.c[i].h } : c)),
+            };
+          } else pts.push(f);
+        }
+        return pts;
       }
       function startReplay() {
         if (hist.length < 2) return;
-        const run = { k: 0, paused: false, shown: -1 };
+        const run = { k: 0, paused: false, shown: -1, pts: replayPlan() },
+          end = run.pts.length - 1;
         replay = run;
         menuOpen = false;
         manual = null;
         let last = performance.now();
         (function frame(now) {
           if (replay !== run) return;
-          if (!run.paused) {
-            let dt = now - last;
-            while (dt > 0 && run.k < hist.length - 1) {
-              const k = Math.floor(run.k),
-                ms = stepMs(k),
-                left = (k + 1 - run.k) * ms;
-              if (dt >= left) {
-                run.k = k + 1;
-                dt -= left;
-              } else {
-                run.k += dt / ms;
-                dt = 0;
-              }
-            }
-          }
+          if (!run.paused) run.k = Math.min(end, run.k + (now - last) / ROUND_MS);
           last = now;
-          const r = hist[Math.min(hist.length - 1, Math.ceil(run.k))].r;
+          const r = run.pts[Math.min(end, Math.ceil(run.k))].r;
           if (r !== run.shown) {
             run.shown = r;
             renderSide();
           }
           draw();
-          if (run.k >= hist.length - 1) {
+          if (run.k >= end) {
             setTimeout(() => replay === run && stopReplay(), 700);
             return;
           }
@@ -3072,40 +3071,74 @@
         draw();
       }
       function replayCar(i) {
-        // where car i is at the replay's current moment: { x, y, a, d, f }
-        const k = Math.min(Math.floor(replay.k), hist.length - 2),
+        // where car i is at the replay's current moment: { x, y, a, d, f }. Between rounds the car
+        // follows a smooth curve through its positions (Catmull-Rom), at an even pace, so its speed
+        // changes gradually as it does in the race. A crash is drawn as a run into the crash point
+        // and a bounce back.
+        const pts = replay.pts,
+          n = pts.length - 1,
+          k = Math.min(Math.floor(replay.k), n - 1),
           u = replay.k - k,
-          A = hist[k].c[i],
-          B = hist[k + 1].c[i];
-        if (!B.h) {
-          const e = ease(u);
-          return { x: A.x + (B.x - A.x) * e, y: A.y + (B.y - A.y) * e, a: B.a, d: A.d, f: A.f };
+          A = pts[k].c[i],
+          B = pts[k + 1].c[i];
+        if (B.h) {
+          // the crash point is reached in proportion to the distance driven
+          const d1 = Math.hypot(B.h.x - A.x, B.h.y - A.y),
+            d2 = Math.hypot(B.x - B.h.x, B.y - B.h.y),
+            t = d1 + d2 > 0 ? Math.min(0.85, Math.max(0.3, d1 / (d1 + d2))) : 0.5;
+          if (u < t) {
+            const e = u / t;
+            return {
+              x: A.x + (B.h.x - A.x) * e,
+              y: A.y + (B.h.y - A.y) * e,
+              a: B.a,
+              d: A.d,
+              f: A.f,
+            };
+          }
+          const e = ease((u - t) / (1 - t));
+          return {
+            x: B.h.x + (B.x - B.h.x) * e,
+            y: B.h.y + (B.y - B.h.y) * e,
+            a: B.a,
+            d: B.d,
+            f: A.f,
+          };
         }
-        if (u < 0.55) {
-          const e = (u / 0.55) ** 2;
-          return { x: A.x + (B.h.x - A.x) * e, y: A.y + (B.h.y - A.y) * e, a: B.a, d: A.d, f: A.f };
-        }
-        const e = ease((u - 0.55) / 0.45);
-        return {
-          x: B.h.x + (B.x - B.h.x) * e,
-          y: B.h.y + (B.y - B.h.y) * e,
-          a: B.a,
-          d: B.d,
-          f: A.f,
-        };
+        // neighbours for the curve: after a crash the car starts from rest; before one it heads for
+        // the crash point
+        const P0 = k > 0 && !A.h ? pts[k - 1].c[i] : A,
+          N = k + 2 <= n ? pts[k + 2].c[i] : B,
+          P3 = N.h || N,
+          u2 = u * u,
+          u3 = u2 * u,
+          cr = (a, b, c, d) =>
+            0.5 *
+            (2 * b + (c - a) * u + (2 * a - 5 * b + 4 * c - d) * u2 + (3 * b - a - 3 * c + d) * u3),
+          tg = (a, b, c, d) =>
+            0.5 * (c - a + 2 * (2 * a - 5 * b + 4 * c - d) * u + 3 * (3 * b - a - 3 * c + d) * u2),
+          x = cr(P0.x, A.x, B.x, P3.x),
+          y = cr(P0.y, A.y, B.y, P3.y),
+          dx = tg(P0.x, A.x, B.x, P3.x),
+          dy = tg(P0.y, A.y, B.y, P3.y);
+        // face along the motion; when barely moving keep the recorded heading
+        const a = Math.hypot(dx, dy) > 0.05 ? Math.atan2(dy, dx) : B.a;
+        return { x, y, a, d: A.d, f: u > 0.5 ? B.f : A.f };
       }
       function replayTrail(i) {
-        const out = [];
-        for (let k = 0; k <= Math.min(Math.floor(replay.k), hist.length - 1); k++) {
-          const p = hist[k].c[i],
+        const pts = replay.pts,
+          out = [];
+        for (let k = 0; k <= Math.min(Math.floor(replay.k), pts.length - 1); k++) {
+          const p = pts[k].c[i],
             q = out[out.length - 1];
           if (!q || q.x !== p.x || q.y !== p.y) out.push({ x: p.x, y: p.y });
         }
         return out;
       }
       function replayMarks() {
-        const k = Math.min(Math.floor(replay.k), hist.length - 2);
-        return marks.slice(0, replay.k - k > 0.55 ? hist[k + 1].m : hist[k].m);
+        const pts = replay.pts,
+          k = Math.min(Math.floor(replay.k), pts.length - 2);
+        return marks.slice(0, replay.k - k > 0.5 ? pts[k + 1].m : pts[k].m);
       }
 
       function applyMoves() {

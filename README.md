@@ -132,6 +132,7 @@ to open during an online game.
   picks, restart, or exit to setup.
 - **Fast replay:** when the race is over, **▶ fast replay** in the results
   plays the whole race again at about 0.4 seconds a round, crashes included.
+  The cars drive smoothly and all at once, whatever the turn mode was.
   Pause it, or stop it with **✕ stop** or **Esc**. Online guests can watch it
   too, each on their own screen.
 
