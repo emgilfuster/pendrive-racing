@@ -6,6 +6,14 @@ and version numbers follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+- After a crash between moving cars, the cars settle on free tiles around
+  the crash tile, each nudged the way its new momentum points: a rear-ended
+  car is shoved on, the one that hit it stays at the crash, and in a head-on
+  crash they bounce apart. Before, every car backed off along its own path,
+  so in the replay cars jumped backwards while their momentum still pointed
+  forward.
+
 ## [0.3.0] - 2026-12-16
 
 ### Added

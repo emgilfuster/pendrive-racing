@@ -2859,6 +2859,7 @@
         else nextPicker();
       }
       const BOUNCE = 0.5; // 0: cars stick together, 1: perfect bounce
+      const CRASH_PUSH = 0.25; // how strongly a crashed car is placed the way its new momentum points
       // the tiles a move passes through, in order, from where it starts to where it ends
       function pathTiles(a, b) {
         const A = TL(a),
@@ -2871,6 +2872,70 @@
         }
         if (out[out.length - 1] !== b) out.push(b);
         return out;
+      }
+      function crashSpots(X, cs, taken) {
+        /* Where the cars cs that crashed together on tile X end up: free tiles within two steps of
+           X that can be reached from X without crossing a wall. Each tile costs its distance from X
+           minus a bonus for lying the way the car's new momentum points, so a rear-ended car is
+           shoved on, a car that ran into someone stays close, and in a head-on crash they bounce
+           apart. The cheapest way to place everyone wins. Returns a Map car -> tile, or null. */
+        const P = LP({ t: X }),
+          u = BD.unit,
+          cand = [X],
+          seen = new Set([X]);
+        let ring = [X];
+        for (let d = 0; d < 2; d++) {
+          const next = [];
+          for (const a of ring)
+            for (const b of TL(a).nb)
+              if (!seen.has(b)) {
+                seen.add(b);
+                if (track.valid(b)) next.push(b);
+              }
+          cand.push(...next);
+          ring = next;
+        }
+        buildFast(track); // segOk reads the road map the bots use
+        const free = cand.filter((t) => !taken.has(t) && (t === X || segOk(X, t)));
+        const cost = (c, t) => {
+          const Q = LP({ t }),
+            dx = Q.x - P.x,
+            dy = Q.y - P.y;
+          return Math.hypot(dx, dy) / u - (CRASH_PUSH * (dx * c.nv.x + dy * c.nv.y)) / (u * u);
+        };
+        let best = null,
+          bestCost = Infinity;
+        const pick = new Map(),
+          used = new Set();
+        const search = (k, sum) => {
+          if (sum >= bestCost) return;
+          if (k === cs.length) {
+            bestCost = sum;
+            best = new Map(pick);
+            return;
+          }
+          for (const t of free)
+            if (!used.has(t)) {
+              used.add(t);
+              pick.set(cs[k], t);
+              search(k + 1, sum + cost(cs[k], t));
+              used.delete(t);
+            }
+        };
+        if (cs.length <= 3) search(0, 0);
+        else {
+          // a big pile-up: place the fastest first, each on its cheapest free tile
+          best = new Map();
+          for (const c of [...cs].sort((a, b) => vlen(b.nv.x, b.nv.y) - vlen(a.nv.x, a.nv.y))) {
+            let bt = null;
+            for (const t of free)
+              if (!used.has(t) && (bt == null || cost(c, t) < cost(c, bt))) bt = t;
+            if (bt == null) return null;
+            used.add(bt);
+            best.set(c, bt);
+          }
+        }
+        return best;
       }
       function resolve(movers) {
         phase = 'anim';
@@ -2897,15 +2962,17 @@
           }
           if (vx || vy) c.ang = Math.atan2(vy, vx);
         }
-        /* Two cars may not end on the same tile. Whoever drove onto a taken tile backs off to the
-           previous tile along its own path (possibly again, until it is free).
-           - Cars already in the same crash that meet again while backing off (say a rear-end on one
-             line) are only being sorted into free tiles: the one that started nearest keeps the tile
-             and the others back off further. Their momentum is not shared a second time.
-           - A car standing still there (no momentum) is like a wall for whoever drives into it.
+        /* Two cars may not end on the same tile.
+           - A car standing still there (no momentum) is like a wall for whoever drives into it: it
+             backs off to the previous tile along its own path (again, until that tile is free).
            - Otherwise it is an inelastic crash between equal masses: momentum is shared and part of
              it is lost. Each car's momentum for next turn becomes v' = u - BOUNCE (v - u), where u is
-             the average velocity of the cars in the crash. They lose 1 top speed but skip no turns. */
+             the average velocity of the cars in the crash. They lose 1 top speed but skip no turns.
+             The cars that drove in are then spread over the free tiles around the crash tile, each
+             nudged the way its new momentum points (see crashSpots), never through a wall.
+           - Cars already in the same crash that meet again while backing off are only being sorted
+             into free tiles: the one that started nearest keeps the tile and the others back off
+             further. Their momentum is not shared a second time. */
         for (const c of live) {
           c.nv = null; // momentum after a crash between cars
           c.bumped = false; // hit while not moving this turn
@@ -2952,13 +3019,16 @@
           }
           const v = new Map(grp.map((c) => [c, velOf(c)])),
             still = grp.filter((c) => !backers.includes(c) || c.crash === 'wall'),
-            wall = still.some((c) => Math.hypot(v.get(c).x, v.get(c).y) < 1e-9);
-          for (const c of backers) {
-            if (!c.hit) c.hit = LP({ t: X });
-            c.pi--;
-            c.dest = { t: c.path[c.pi] };
-          }
+            wall = still.some((c) => Math.hypot(v.get(c).x, v.get(c).y) < 1e-9),
+            backOff = (cs) => {
+              for (const c of cs) {
+                c.pi--;
+                c.dest = { t: c.path[c.pi] };
+              }
+            };
+          for (const c of backers) if (!c.hit) c.hit = LP({ t: X });
           if (wall) {
+            backOff(backers);
             for (const c of backers) if (!c.crash) c.crash = 'wall';
             join(backers);
             continue;
@@ -2973,6 +3043,18 @@
             else c.bumped = true;
           }
           join(grp);
+          // the cars that drove in settle on free tiles around X; a car already standing on X stays
+          const taken = new Set(live.filter((c) => !backers.includes(c)).map((c) => c.path[c.pi])),
+            spots = crashSpots(X, backers, taken);
+          if (!spots) {
+            backOff(backers); // nowhere free nearby: back off along their paths as before
+            continue;
+          }
+          for (const c of backers) {
+            c.path = [spots.get(c)];
+            c.pi = 0; // settled: it will not be moved again this turn
+            c.dest = { t: c.path[0] };
+          }
         }
         net.animId++;
         renderSide();
@@ -4405,7 +4487,7 @@
           <h2>Crashes</h2>
           <ul>
             <li><b>Wall</b> (or a car standing still): you stop at the edge, sit in the pits for half your speed in turns, and lose 1 top speed.</li>
-            <li><b>Two moving cars</b> that end on the same spot bounce: each stops just short, they share their momentum and lose some of it, and each loses 1 top speed. Nobody goes to the pits.</li>
+            <li><b>Two moving cars</b> that end on the same spot bounce: they share their momentum and lose some of it, settle on free spots around the crash, each nudged the way it is now heading, and each loses 1 top speed. Nobody goes to the pits.</li>
           </ul>
           <h2>Tiling papers</h2>
           <p>On Penrose and hat paper the tiles never repeat. Your car sits inside a tile, and your momentum is the arrow from the tile you came from to the tile you are on. The tile under the tip of that arrow is outlined; your options are all the tiles touching it. Speeds are no longer whole numbers.</p>

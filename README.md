@@ -58,7 +58,8 @@ Then visit <http://localhost:8765>.
   counts as a wall for whoever drives into it. The standing car is not
   moved or penalised.
 - **Two moving cars:** if cars end a move on the same square, they crash and
-  bounce. Each one stops on the last free square before the crash, and their
+  bounce. They settle on free squares around the crash square, each nudged
+  the way its new momentum points (never through a wall), and their
   momentum is shared like in a real (dissipative) collision: with u the
   average velocity of the cars in the crash, each car's momentum for the next
   turn becomes u − ½ (v − u), where v is the move it was making. Head-on at
