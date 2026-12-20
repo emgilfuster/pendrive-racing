@@ -1691,7 +1691,7 @@
          Online guest: their own car, until they have picked. */
       const isLocal = (c) => !c.bot && !c.owner;
       /* The race header. myCar: the car shown in it, the one driven on this device (on a shared
-         device, whoever is picking now). carCells: picture, name, hits, lap, status. */
+         device, whoever is picking now). carCells: picture, name, speed / top speed, hits, lap, status. */
       let drvOpen = false; // the list of all drivers is dropped down
       function myCar() {
         if (net.role === 'client') return cars.find((c) => cfg.owners[c.i] === net.me) || null;
@@ -1718,13 +1718,12 @@
         return [
           `<img src="${sprite(c.i, c.damage).toDataURL()}">`,
           `<b style="color:${COLORS[c.i].d}">${esc(c.name)}${c.bot ? ' 🤖' : c.owner ? ' 📶' : ''}</b>`,
+          `<span class="muted" title="speed / top speed">speed ${fmtV(c)}/${topSpeed(c)}</span>`,
           `<span class="hits">${hits}</span>`,
           `<span class="muted">${cfg.laps > 1 ? `lap ${lap}/${cfg.laps}` : ''}</span>`,
           `<span>${st}</span>`,
         ];
       }
-      const carTip = (c) =>
-        `speed ${fmtV(c)}, top speed ${topSpeed(c)} · ${c.damage} crash${c.damage === 1 ? '' : 'es'}`;
       // the car whose driver on this device is being asked whether to finish the race
       function askCar() {
         if (mode !== 'race') return null;
@@ -3685,7 +3684,7 @@
           const me = myCar();
           h = `<div class="hmsg"><div class="msg" style="color:${col}" title="${msg}">${msg}</div><div class="muted sub" title="${sub}">${sub}</div></div><div class="mine">`;
           if (me)
-            h += `<span class="car ${cur === me ? 'cur' : ''}" title="${carTip(me)}">${carCells(me, cur).join('')}</span>`;
+            h += `<span class="car ${cur === me ? 'cur' : ''}">${carCells(me, cur).join('')}</span>`;
           h += `<button data-act="drv" class="${drvOpen ? 'on' : ''}" title="all drivers">${cars.length} drivers ${drvOpen ? '▴' : '▾'}</button></div>`;
           h += `<div class="hbtns"><button data-act="zout" title="zoom out">−</button><button data-act="zin" title="zoom in">+</button><button data-act="zauto" title="follow the driver">⌖</button><button data-act="zmap" title="whole page">map</button>`;
           h += `<button data-act="help" title="how to play (the race goes on)">?</button><button data-act="menu" title="menu (Esc)">☰</button></div>`;
@@ -3693,7 +3692,7 @@
             h += `<table class="drv">${cars
               .map(
                 (c) =>
-                  `<tr class="${cur === c ? 'cur' : ''}" title="${carTip(c)}">${carCells(c, cur)
+                  `<tr class="${cur === c ? 'cur' : ''}">${carCells(c, cur)
                     .map((x) => `<td>${x}</td>`)
                     .join('')}</tr>`,
               )

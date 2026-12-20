@@ -21,9 +21,8 @@ and version numbers follow [Semantic Versioning](https://semver.org/).
 - The race header is simpler and keeps its size: it shows the message, the
   car driven on this device (on a shared device, whoever is picking), and a
   "drivers" button that drops down the full list, one driver per line with
-  their full name. Each car shows its crashes (three hearts in 3 hits = death,
-  turning black as it is hit), lap and status; speed and top speed moved to
-  a tooltip. When several drivers are being waited for, the message gives
+  their full name. Each car shows its speed and top speed, its crashes (three
+  hearts in 3 hits = death, turning black as it is hit), lap and status. When several drivers are being waited for, the message gives
   their number instead of their names.
 
 ## [0.3.0] - 2026-12-16
