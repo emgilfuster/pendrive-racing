@@ -17,6 +17,12 @@ and version numbers follow [Semantic Versioning](https://semver.org/).
 - When two or more people race, the last one still racing is asked whether
   they would still like to finish; if not, a bot drives their car home.
 
+### Changed
+- The race header keeps the same size all race: a fixed space for the message
+  and one fixed cell per car, so nothing shifts as the text changes. Each car
+  shows its name, crashes (three hearts in 3 hits = death, which turn black
+  as it is hit), lap and status; speed and top speed moved to a tooltip.
+
 ## [0.3.0] - 2026-12-16
 
 ### Added

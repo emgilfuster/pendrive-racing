@@ -338,18 +338,86 @@
         font-weight: bold;
         white-space: nowrap;
       }
-      .chips {
-        display: flex;
-        flex-wrap: wrap;
+      /* The race header keeps the same size all race: a fixed column for the message, one fixed
+         cell per car, then the buttons. Nothing in it grows or shrinks as the text changes. */
+      body.race #hud {
+        display: grid;
+        grid-template-columns: 220px minmax(0, 1fr) auto;
         gap: 2px 14px;
-        flex: 1;
+      }
+      .hmsg,
+      .hmsg > div {
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .hmsg .sub {
+        font-size: 13px;
+        line-height: 16px;
+      }
+      .hbtns {
+        display: flex;
+        gap: 4px;
+        flex-wrap: nowrap;
+      }
+      .chips {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+        gap: 2px 14px;
       }
       .car {
-        display: flex;
+        display: grid;
+        grid-template-columns: 28px minmax(0, 1fr) auto auto 2.3em;
         align-items: center;
         gap: 5px;
         white-space: nowrap;
         opacity: 0.8;
+        font-variant-numeric: tabular-nums;
+      }
+      .car b {
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .car .hits {
+        font-size: 12px;
+      }
+      .hp {
+        color: #e8609a;
+        font-style: normal;
+      }
+      .hx {
+        color: #2b2b2b;
+        font-style: normal;
+      }
+      @media (max-width: 820px) {
+        body.race #hud {
+          grid-template-columns: minmax(0, 1fr) auto;
+        }
+        .hbtns {
+          grid-column: 2;
+          grid-row: 1;
+          flex-wrap: wrap;
+          justify-content: flex-end;
+          max-width: 126px;
+        }
+        .hmsg {
+          grid-row: 1;
+        }
+        .chips {
+          grid-column: 1 / -1;
+          grid-template-columns: repeat(auto-fill, minmax(118px, 1fr));
+          gap: 0 10px;
+        }
+        .car {
+          font-size: 13px;
+          grid-template-columns: 24px minmax(0, 1fr) auto auto 2.2em;
+          gap: 3px;
+        }
+        .car img {
+          width: 24px !important;
+          height: 15px !important;
+        }
       }
       .car.cur {
         opacity: 1;
@@ -535,9 +603,6 @@
         color: var(--paper);
       }
       @media (max-height: 520px) {
-        .car b {
-          display: none;
-        }
         .msg {
           font-size: 15px;
         }
@@ -3554,7 +3619,7 @@
           drawSwatch();
         } else if (mode === 'race' && replay) {
           side.innerHTML = '';
-          hud.innerHTML = `<div class="msg">▶ replay · round ${replay.shown < 0 ? 1 : replay.shown}</div><span style="flex:1"></span><button data-act="rppause">${replay.paused ? '▶ play' : '⏸ pause'}</button><button data-act="rpstop" title="stop the replay (Esc)">✕ stop</button>`;
+          hud.innerHTML = `<div class="hmsg"><div class="msg">▶ replay</div><div class="muted sub">round ${replay.shown < 0 ? 1 : replay.shown}</div></div><div></div><div class="hbtns"><button data-act="rppause">${replay.paused ? '▶ play' : '⏸ pause'}</button><button data-act="rpstop" title="stop the replay (Esc)">✕ stop</button></div>`;
         } else if (mode === 'race') {
           const pk = picker(),
             cur = pk || (phase === 'pick' && cfg.seq && !cfg.rt ? queue[qi] : null);
@@ -3566,25 +3631,32 @@
                   : 'vroom…',
             col = INK;
           if (pk) {
-            msg = `${esc(pk.name)} — pick your move`;
+            msg = `${esc(pk.name)}, your move`;
             col = COLORS[pk.i].d;
           } else if (phase === 'pick') {
             const w = queue.filter((c) => !c.pick && !c.finished);
             if (w.length) msg = 'waiting for ' + w.map((c) => esc(c.name)).join(', ');
             if (cur) col = COLORS[cur.i].d;
           }
-          h = `<div class="msg" style="color:${col}">${msg}</div><div class="chips">`;
+          const sub = `round ${round}${note ? ' · ' + esc(note) : ''}`;
+          h = `<div class="hmsg"><div class="msg" style="color:${col}" title="${msg}">${msg}</div><div class="muted sub" title="${sub}">${sub}</div></div><div class="chips">`;
           for (const c of cars) {
             const lap = Math.min(cfg.laps, Math.max(1, Math.floor(c.cum / track.L) + 1));
             let st = '';
-            if (c.finished) st = c.finished.dead ? '💀 out' : '🏁 ' + PLACE[c.finished.place - 1];
-            else if (c.repair > 0) st = '🔧 ' + c.repair;
+            if (c.finished) st = c.finished.dead ? '💀' : '🏁' + PLACE[c.finished.place - 1];
+            else if (c.repair > 0) st = '🔧' + c.repair;
             else if (phase === 'pick') st = c.pick ? '✓' : cur === c ? '✎' : '…';
-            h += `<span class="car ${cur === c ? 'cur' : ''}"><img src="${sprite(c.i, c.damage).toDataURL()}"><b style="color:${COLORS[c.i].d}">${esc(c.name)}${c.bot ? ' 🤖' : c.owner ? ' 📶' : ''}</b> lap ${lap}/${cfg.laps} · ${fmtV(c)}/${topSpeed(c)} <span class="dmg">${'✗'.repeat(c.damage)}</span> ${st}</span>`;
+            // hits: three hearts in "3 hits = death", otherwise a cross per crash
+            const hits = cfg.death
+              ? [0, 1, 2]
+                  .map((k) => `<i class="${k < 3 - c.damage ? 'hp' : 'hx'}">\u2665\ufe0e</i>`)
+                  .join('')
+              : `<span class="dmg">${c.damage > 3 ? '✗×' + c.damage : '✗'.repeat(c.damage)}</span>`;
+            const tip = `speed ${fmtV(c)}, top speed ${topSpeed(c)} · ${c.damage} crash${c.damage === 1 ? '' : 'es'}`;
+            h += `<span class="car ${cur === c ? 'cur' : ''}" title="${tip}"><img src="${sprite(c.i, c.damage).toDataURL()}"><b style="color:${COLORS[c.i].d}">${esc(c.name)}${c.bot ? ' 🤖' : c.owner ? ' 📶' : ''}</b><span class="hits">${hits}</span><span class="muted">${cfg.laps > 1 ? `${lap}/${cfg.laps}` : ''}</span><span>${st}</span></span>`;
           }
-          h += `</div>${note ? `<span class="muted">${esc(note)}</span>` : ''}<span class="muted">round ${round}</span>`;
-          h += `<button data-act="zout" title="zoom out">−</button><button data-act="zin" title="zoom in">+</button><button data-act="zauto" title="follow the driver">⌖</button><button data-act="zmap" title="whole page">map</button>`;
-          h += `<button data-act="help" title="how to play (the race goes on)">?</button><button data-act="menu" title="menu (Esc)">☰</button>`;
+          h += `</div><div class="hbtns"><button data-act="zout" title="zoom out">−</button><button data-act="zin" title="zoom in">+</button><button data-act="zauto" title="follow the driver">⌖</button><button data-act="zmap" title="whole page">map</button>`;
+          h += `<button data-act="help" title="how to play (the race goes on)">?</button><button data-act="menu" title="menu (Esc)">☰</button></div>`;
           hud.innerHTML = h;
           const guest = net.role === 'client';
           if (phase === 'over') {
