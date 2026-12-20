@@ -12,6 +12,10 @@ and version numbers follow [Semantic Versioning](https://semver.org/).
   its new momentum points, and shove any moving car they land on, which can
   shove the next one in turn. Each car takes at most one damage point per
   turn, however long the chain.
+- 3 hits = death, a setup option (off by default): a car's third crash puts
+  it out of the race.
+- When two or more people race, the last one still racing is asked whether
+  they would still like to finish; if not, a bot drives their car home.
 
 ## [0.3.0] - 2026-12-16
 

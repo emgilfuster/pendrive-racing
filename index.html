@@ -1553,6 +1553,7 @@
         bots: [false, false, false, false, false, false],
         coast: false,
         bumpy: false, // bumpy cars: crashed cars shove the cars next to them, in a cascade
+        death: false, // 3 hits = death: a car that crashes 3 times is out of the race
         pad: matchMedia('(pointer:coarse)').matches,
         owners: [null, null, null, null, null, null],
         names: COLORS.map((c) => c.name),
@@ -1617,6 +1618,15 @@
       /* Whose options this device shows right now (null if nobody's). Offline / host: the local human whose turn it is.
          Online guest: their own car, until they have picked. */
       const isLocal = (c) => !c.bot && !c.owner;
+      // the car whose driver on this device is being asked whether to finish the race
+      function askCar() {
+        if (mode !== 'race') return null;
+        if (net.role === 'client') {
+          const c = cars.find((k) => k.owner === net.me);
+          return c && c.ask && net.answered !== raceId + ':' + c.i ? c : null;
+        }
+        return cars.find((c) => c.ask && isLocal(c)) || null;
+      }
       function picker() {
         if (mode !== 'race' || (phase !== 'pick' && !(cfg.rt && phase === 'anim'))) return null;
         if (net.role === 'client') {
@@ -1629,9 +1639,9 @@
             ? c
             : null;
         }
-        if (cfg.rt) return queue.find((c) => isLocal(c) && !c.pick) || null;
+        if (cfg.rt) return queue.find((c) => isLocal(c) && !c.pick && !c.finished) || null;
         const c = queue[qi];
-        return c && isLocal(c) && !c.pick ? c : null;
+        return c && isLocal(c) && !c.pick && !c.finished ? c : null;
       }
       let shownAt = 0; // when this device showed the current options
       function refreshPick() {
@@ -2667,7 +2677,7 @@
         };
         if (phase !== 'pick') return; // a car is moving; called again when it has
         if (menuOpen) return later(300); // paused
-        const left = queue.filter((c) => !(c.pick && c.pick.done));
+        const left = queue.filter((c) => !(c.pick && c.pick.done) && !c.finished);
         if (!left.length) {
           endRound();
           return;
@@ -2706,6 +2716,7 @@
         }
         if (cfg.seq) {
           // one by one: each pick is driven straight away
+          while (qi < queue.length && queue[qi].finished) qi++; // out (3 hits) earlier this round
           if (qi >= queue.length) {
             endRound();
             return;
@@ -2783,6 +2794,7 @@
             trail: [LP(p)],
             pick: null,
             finished: null,
+            human: !(cfg.bots[i] && !cfg.owners[i]), // started the race with a person driving
           };
         });
         round = 1;
@@ -3379,6 +3391,13 @@
             c.vy = c.nv.y;
             c.damage++;
           }
+        if (cfg.death)
+          for (const c of cars)
+            if (!c.finished && c.damage >= 3) {
+              c.finished = { round, dead: true }; // 3 hits: out of the race, the wreck no longer blocks
+              c.vx = c.vy = 0;
+              c.repair = 0;
+            }
         done
           .sort((a, b) => a.finished.t - b.finished.t)
           .forEach((c) => {
@@ -3386,7 +3405,50 @@
             c.finished.place = results.length;
           });
         record(movedNow);
+        lastHuman();
         afterMoves();
+      }
+
+      /* With two or more people racing, the last one still on the course is asked whether they
+         want to finish (the others are waiting); if not, a bot drives their car home. */
+      function lastHuman() {
+        const hs = cars.filter((c) => c.human);
+        if (hs.length < 2) return;
+        const live = hs.filter((c) => !c.finished);
+        if (live.length === 1 && !live[0].bot && !live[0].asked) live[0].asked = live[0].ask = true;
+      }
+      function answerLast(c, go) {
+        if (!c || !c.ask) return;
+        c.ask = false;
+        if (!go && !c.finished) {
+          note = c.name + ' handed their car to a bot';
+          if (handToBot(c)) return;
+        }
+        renderSide();
+        draw();
+        netSync();
+      }
+      /* A bot takes over a car mid-race (its driver dropped out or gave up). Returns true if that
+         moved the race on (which redraws by itself). */
+      function handToBot(c) {
+        c.owner = null;
+        c.bot = true;
+        if (cfg.rt) {
+          c.think = null; // the bot gets its own thinking time
+          if (phase === 'pick') rtNext();
+        } else if (phase === 'pick' && !c.pick && !c.finished && queue.includes(c)) {
+          if (cfg.seq) {
+            if (queue[qi] === c) {
+              nextPicker();
+              return true;
+            }
+          } else {
+            c.pick = { t: botPick(c).t };
+            nextPicker();
+            return true;
+          }
+        }
+        return false;
       }
 
       /* ============================================================ sidebar */
@@ -3440,7 +3502,7 @@
                   : "host's device";
           h += `<div class="row"><img src="${sprite(i, 0).toDataURL()}" style="width:28px;height:18px;image-rendering:pixelated"><b style="color:${COLORS[i].d}">${esc(cfg.names[i] || COLORS[i].name)}</b><span class="muted">${who}</span></div>`;
         }
-        h += `<h2>&nbsp;</h2><p style="line-height:20px">${cfg.laps} lap${cfg.laps > 1 ? 's' : ''} · top speed ${cfg.top} · ${PAPERS[cfg.paper]} · tiles ${cfg.cell}× · ${cfg.rt ? 'real time' : cfg.seq ? 'one by one' : 'all at once'}${cfg.bumpy ? ' · bumpy cars' : ''}</p>`;
+        h += `<h2>&nbsp;</h2><p style="line-height:20px">${cfg.laps} lap${cfg.laps > 1 ? 's' : ''} · top speed ${cfg.top} · ${PAPERS[cfg.paper]} · tiles ${cfg.cell}× · ${cfg.rt ? 'real time' : cfg.seq ? 'one by one' : 'all at once'}${cfg.bumpy ? ' · bumpy cars' : ''}${cfg.death ? ' · 3 hits = death' : ''}</p>`;
         h +=
           note17('Waiting for the host to start the race…') +
           `<button data-act="leave">leave</button>`;
@@ -3481,6 +3543,7 @@
             .join('')}</div>`;
           h += `<h2>Tile size <span class="muted">${cfg.cell > 1 ? 'shorter race' : ''}</span></h2><div class="row">${[1, 2].map((n) => `<button class="${cfg.cell === n ? 'on' : ''}" data-act="cell" data-i="${n}">${n}×</button>`).join('')}</div></div><canvas id="swatch" title="a close-up of the paper, with a car and its options"></canvas></div>`;
           h += `<div><label title="a crash shoves the cars next to it, which can shove others in turn"><input type="checkbox" data-opt="bumpy" ${cfg.bumpy ? 'checked' : ''}> bumpy cars</label></div>`;
+          h += `<div><label title="a car that crashes 3 times is out of the race"><input type="checkbox" data-opt="death" ${cfg.death ? 'checked' : ''}> 3 hits = death</label></div>`;
           h += `<div><label><input type="checkbox" data-opt="pad" ${cfg.pad ? 'checked' : ''}> touch controls (big buttons)</label></div>`;
           h += `<button class="big" data-act="go">Start race!</button>`;
           h += onlineHtml();
@@ -3506,7 +3569,7 @@
             msg = `${esc(pk.name)} — pick your move`;
             col = COLORS[pk.i].d;
           } else if (phase === 'pick') {
-            const w = queue.filter((c) => !c.pick);
+            const w = queue.filter((c) => !c.pick && !c.finished);
             if (w.length) msg = 'waiting for ' + w.map((c) => esc(c.name)).join(', ');
             if (cur) col = COLORS[cur.i].d;
           }
@@ -3514,7 +3577,7 @@
           for (const c of cars) {
             const lap = Math.min(cfg.laps, Math.max(1, Math.floor(c.cum / track.L) + 1));
             let st = '';
-            if (c.finished) st = '🏁 ' + PLACE[c.finished.place - 1];
+            if (c.finished) st = c.finished.dead ? '💀 out' : '🏁 ' + PLACE[c.finished.place - 1];
             else if (c.repair > 0) st = '🔧 ' + c.repair;
             else if (phase === 'pick') st = c.pick ? '✓' : cur === c ? '✎' : '…';
             h += `<span class="car ${cur === c ? 'cur' : ''}"><img src="${sprite(c.i, c.damage).toDataURL()}"><b style="color:${COLORS[c.i].d}">${esc(c.name)}${c.bot ? ' 🤖' : c.owner ? ' 📶' : ''}</b> lap ${lap}/${cfg.laps} · ${fmtV(c)}/${topSpeed(c)} <span class="dmg">${'✗'.repeat(c.damage)}</span> ${st}</span>`;
@@ -3526,10 +3589,18 @@
           const guest = net.role === 'client';
           if (phase === 'over') {
             const w = results[0];
-            m = `<div class="card"><h2 style="color:${COLORS[w.i].d}">🏁 ${esc(w.name)} ${cars.length > 1 ? 'wins' : 'finished'} in ${w.finished.round} turns!</h2>`;
+            m = w
+              ? `<div class="card"><h2 style="color:${COLORS[w.i].d}">🏁 ${esc(w.name)} ${cars.length > 1 ? 'wins' : 'finished'} in ${w.finished.round} turns!</h2>`
+              : `<div class="card"><h2>💀 Nobody finished!</h2>`;
             results.forEach((c, i) => {
               m += `<div>${PLACE[i]} — <b style="color:${COLORS[c.i].d}">${esc(c.name)}${c.bot ? ' 🤖' : ''}</b> · ${c.finished.round} turns <span class="dmg">${'✗'.repeat(c.damage)}</span></div>`;
             });
+            cars
+              .filter((c) => c.finished.dead)
+              .sort((a, b) => b.finished.round - a.finished.round)
+              .forEach((c) => {
+                m += `<div>💀 — <b style="color:${COLORS[c.i].d}">${esc(c.name)}${c.bot ? ' 🤖' : ''}</b> · out in round ${c.finished.round}</div>`;
+              });
             if (guest)
               m +=
                 note17('Waiting for the host to start the next race…') +
@@ -3563,7 +3634,11 @@
           h += `<button class="on" data-act="save">save course</button><button data-act="quit">cancel</button>`;
           hud.innerHTML = h;
         }
-        menu.className = mode === 'race' && menuOpen ? 'open' : '';
+        const ask = askCar();
+        if (ask && mode === 'race' && phase !== 'over' && !menuOpen)
+          m = `<div class="card"><h2 style="color:${COLORS[ask.i].d}">${esc(ask.name)}, you're the last one racing</h2><p style="margin:0">Would you still like to finish the race?</p><button class="on" data-act="last" data-i="1">yes, keep racing</button><button data-act="last" data-i="0">no, a bot can finish it for me</button></div>`;
+        menu.className =
+          mode === 'race' && (menuOpen || m.includes('data-act="last"')) ? 'open' : '';
         menu.innerHTML = m;
         renderPad();
         const st = $('#stage');
@@ -3712,6 +3787,15 @@
         } else if (act === 'menu') {
           toggleMenu(!menuOpen);
           return;
+        } else if (act === 'last') {
+          const c = askCar();
+          if (!c) return;
+          if (net.role === 'client') {
+            net.answered = raceId + ':' + c.i; // hide the question until the host has it
+            netSend({ t: 'last', go: i === 1 });
+            renderSide();
+          } else answerLast(c, i === 1);
+          return;
         } else if (act === 'resume') {
           toggleMenu(false);
           return;
@@ -3816,6 +3900,9 @@
         } else if (t.dataset.opt === 'coast') cfg.coast = t.checked;
         else if (t.dataset.opt === 'bumpy') {
           cfg.bumpy = t.checked;
+          netSync();
+        } else if (t.dataset.opt === 'death') {
+          cfg.death = t.checked;
           netSync();
         } else if (t.dataset.opt === 'pad') cfg.pad = t.checked;
         else if (t.dataset.opt === 'jcode') net.joinCode = t.value.toUpperCase();
@@ -4162,6 +4249,11 @@
           renderSide();
           draw();
         } else if (m.t === 'pick') remotePick(id, +m.to, m.dt);
+        else if (m.t === 'last' && mode === 'race')
+          answerLast(
+            cars.find((k) => k.owner === id),
+            !!m.go,
+          );
         else if (m.t === 'gone') {
           if (m.conn && net.guests.get(id) !== m.conn) return;
           dropConn(id);
@@ -4208,28 +4300,10 @@
           cfg.bots[i] = true;
           const c = cars.find((k) => k.owner === id);
           if (c) {
-            c.owner = null;
-            c.bot = true;
             c.was = id;
+            c.ask = false;
             note = c.name + ' lost connection, a bot drives until they are back';
-            if (cfg.rt) {
-              c.think = null; // a bot takes over: it gets its own thinking time
-              if (phase === 'pick') rtNext();
-            } else if (phase === 'pick' && !c.pick && !c.finished && queue.includes(c)) {
-              if (cfg.seq) {
-                if (queue[qi] === c) {
-                  nextPicker();
-                  return;
-                }
-              } else {
-                const o = botPick(c);
-                c.pick = { t: o.t };
-                if (qi >= queue.length && queue.every((k) => k.pick)) {
-                  resolve(queue.slice());
-                  return;
-                }
-              }
-            }
+            if (handToBot(c)) return;
           }
         } else removeSlot(i);
         renderSide();
@@ -4251,6 +4325,7 @@
             rt: cfg.rt,
             coast: cfg.coast,
             bumpy: cfg.bumpy,
+            death: cfg.death,
             n: cfg.n,
             names: cfg.names,
             bots: cfg.bots,
@@ -4608,6 +4683,7 @@
             <li><b>Wall</b> (or a car standing still): you stop at the edge, sit in the pits for half your speed in turns, and lose 1 top speed.</li>
             <li><b>Two moving cars</b> that end on the same spot bounce: each stops just short, they share their momentum and lose some of it, and each loses 1 top speed. Nobody goes to the pits.</li>
             <li><b>Bumpy cars</b> (a setup option): crashed cars land around the crash instead, nudged the way they are now heading, and shove any moving car they land on, which can shove the next one. Each car loses at most 1 top speed per turn.</li>
+            <li><b>3 hits = death</b> (a setup option): your third crash puts you out of the race.</li>
           </ul>
           <h2>Tiling papers</h2>
           <p>On Penrose and hat paper the tiles never repeat. Your car sits inside a tile, and your momentum is the arrow from the tile you came from to the tile you are on. The tile under the tip of that arrow is outlined; your options are all the tiles touching it. Speeds are no longer whole numbers.</p>

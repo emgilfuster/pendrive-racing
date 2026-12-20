@@ -73,6 +73,14 @@ Then visit <http://localhost:8765>.
   momentum the same way, and the shoved car settles around its own square,
   possibly shoving the next one. However long the chain, each car takes at
   most one damage point per turn. Cars standing still are never shoved.
+- **3 hits = death** (a setup option, off by default): a car's third crash
+  puts it out of the race. Its wreck fades away and no longer blocks anyone.
+  If every car is out, nobody wins.
+
+When two or more people race (on one device or online, whatever the number
+of bots), the last one still racing is asked whether they would still like
+to finish. If not, a bot drives their car home, so the others are not kept
+waiting; online, they get their car back for the next race.
 - Every crash costs one damage point. Each damage point lowers your top speed
   by 1 for the rest of the race, down to a minimum of 2.
 
@@ -110,6 +118,7 @@ a diagonal step therefore counts as about 1.4.
 | Tile size | 1× or 2×. Bigger tiles make every step longer on the same course, so races are shorter. Top speed counts tiles |
 | Turns | All at once (secret picks), one by one (in a random order each round), or real time (online only) |
 | Bumpy cars | Crashed cars settle around the crash and shove the cars next to them, in a chain (see Crashing). Off by default |
+| 3 hits = death | A car that crashes 3 times is out of the race. Off by default |
 | Touch controls | Big buttons for touch screens (on by default on phones and tablets) |
 
 Moves that would hit a wall are always marked with a red cross.
