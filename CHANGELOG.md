@@ -26,6 +26,14 @@ and version numbers follow [Semantic Versioning](https://semver.org/).
   through these corners; cutting across a real loop still does not count.
 
 ### Changed
+- Bots no longer see other bots' secret picks in all-at-once and real-time
+  turns, so they are as likely to crash into a bot as into a human. Instead
+  each bot guesses where every car that has not moved yet is likely to go,
+  and steers clear of tiles another car will probably take.
+- A crash between moving cars costs top speed (and a hit) only if it was
+  hard: if it changed the car's momentum by 1.5 tiles a turn or more. Cars
+  that just touch at about the same speed bump off unharmed. In test races
+  almost all crashes between cars were such gentle bumps.
 - Bots no longer all take the single best move: each picks at random,
   weighted towards better moves, with its own temper (how loosely it chooses),
   so bots drive different lines instead of queueing one behind the other. In

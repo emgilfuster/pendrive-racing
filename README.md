@@ -81,8 +81,13 @@ When two or more people race (on one device or online, whatever the number
 of bots), the last one still racing is asked whether they would still like
 to finish. If not, a bot drives their car home, so the others are not kept
 waiting; online, they get their car back for the next race.
-- Every crash costs one damage point. Each damage point lowers your top speed
-  by 1 for the rest of the race, down to a minimum of 2.
+- Every crash into a wall or a standing car costs one damage point. A crash
+  between moving cars costs one only if it was hard: if it changed the car's
+  momentum by 1.5 tiles a turn or more (for two cars, a difference in speed
+  of about 2 or more). Cars that just touch, side by side or nose to tail at
+  about the same speed, bump off each other unharmed. Each damage point
+  lowers your top speed by 1 for the rest of the race, down to a minimum of
+  2, and counts as a hit in 3 hits = death.
 
 ### Papers and tiles
 
@@ -200,8 +205,13 @@ likely). Each bot gets its own temper at the start of a race, between 0.4
 the same one. A bot that ends up off
 its stretch of the line (after a crash or a bump at a crossing) drives back to
 where it left it, then carries on. Bots follow the same
-top speed and damage rules as humans and never see a human's hidden
-pick.
+top speed and damage rules as humans.
+
+Bots never see anyone's secret pick, a bot's or a human's. Instead a bot
+guesses where each car that has not moved yet is likely to go (from what
+everyone can see: where it is and how fast it is going), and steers away from
+tiles another car is likely to take, so it is as likely to crash into a bot
+as into a human.
 
 ## Play online
 

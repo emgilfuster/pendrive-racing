@@ -2695,7 +2695,18 @@
       }
       // how loosely bots choose (see botPick): each bot gets a temper between these at the start
       const BOT_TEMPER = [0.4, 1.2];
-      function botPick(c) {
+      // what a bot reckons a crash with another car costs, in tiles of ground, when it weighs the
+      // chance that another car goes to the same tile (see botPick)
+      const BOT_CRASH_COST = 8;
+      // how loosely a bot expects the others to choose, when it guesses where they will go
+      const BOT_GUESS_TEMPER = 0.8;
+      /* How good each of car c's moves looks: the ground it could gain in 5 moves, never ending up
+         where it could not brake to a stop. Returns [{ o, v }] for its options, best first. The same
+         for every car, whoever is asking, so a round's results are kept. */
+      const valCache = new Map();
+      function moveValues(c) {
+        const ck = [raceId, round, c.i, c.t, c.vx, c.vy, c.damage, Math.round(c.s * 10)].join();
+        if (valCache.get(c.i)?.k === ck) return valCache.get(c.i).r;
         buildFast(track);
         const cap = topSpeed(c),
           memo = new Map(),
@@ -2745,33 +2756,52 @@
           memo.set(key, best);
           return best;
         };
-        const others = cars.filter((k) => k !== c && !k.finished),
-          scored = [];
-        let best = null,
-          bv = -1e8;
+        const r = [];
         for (const o of opts) {
           if (o.bad) continue;
-          // never drive into a parked car, or where a bot that already chose is going
-          if (
-            others.some((k) =>
-              cfg.seq
-                ? k.t === o.t
-                : (k.repair > 0 && k.t === o.t) || (k.bot && k.pick && k.pick.t === o.t),
-            )
-          )
-            continue;
           const s0 = lost ? -home[c.t] * BD.unit : c.s;
-          let v =
+          const v =
             o.t === c.t
               ? val(c.t, c.t, s0, DEPTH - 1)
               : val(c.t, o.t, gain(c.t, o.t, c.s), DEPTH - 1);
-          // be a bit wary of tiles a human could also reach this turn
-          for (const k of others)
-            if ((cfg.seq ? !k.pick : !k.bot) && k.repair === 0) {
-              const a = aimOf(k);
-              if (a === o.t || TL(a).nb.includes(o.t)) v -= 1;
-            }
-          if (v > -1e8) scored.push({ o, v });
+          if (v > -1e8) r.push({ o, v });
+        }
+        r.sort((a, b) => b.v - a.v);
+        valCache.set(c.i, { k: ck, r });
+        return r;
+      }
+      // the chance a car takes each tile, if it chooses like a bot with temper T
+      function guessTiles(c, T) {
+        const r = moveValues(c),
+          m = new Map();
+        if (!r.length) return m;
+        let sum = 0;
+        for (const e of r) sum += Math.exp((e.v - r[0].v) / (T * BD.unit));
+        for (const e of r) m.set(e.o.t, Math.exp((e.v - r[0].v) / (T * BD.unit)) / sum);
+        return m;
+      }
+      function botPick(c) {
+        const opts = candsFor(c),
+          others = cars.filter((k) => k !== c && !k.finished),
+          // cars that have not moved yet this round: where they go is secret (bots' picks too), so
+          // guess it from what can be seen, the same way for bots and humans
+          unseen = others.filter(
+            (k) => k.repair === 0 && (!cfg.seq || !(k.pick && (!cfg.rt || k.pick.done))),
+          ),
+          guesses = unseen.map((k) => guessTiles(k, BOT_GUESS_TEMPER)),
+          scored = [];
+        let best = null,
+          bv = -1e8;
+        for (const e of moveValues(c)) {
+          const o = e.o;
+          // never drive into a car it can see standing there (in the pits, or already moved this
+          // round when cars move one by one)
+          if (others.some((k) => (cfg.seq || k.repair > 0) && k.t === o.t)) continue;
+          // the chance of meeting another car on that tile, times what a crash costs
+          let risk = 0;
+          for (const g of guesses) risk += g.get(o.t) || 0;
+          const v = e.v - BOT_CRASH_COST * BD.unit * Math.min(1, risk);
+          scored.push({ o, v });
           if (v > bv) {
             bv = v;
             best = o;
@@ -3028,6 +3058,12 @@
         else nextPicker();
       }
       const BOUNCE = 0.5; // 0: cars stick together, 1: perfect bounce
+      /* A crash between cars damages a car (1 top speed, 1 hit) only if it changed the car's
+         momentum by at least this much, in tiles per turn. For two cars that is a difference in
+         speed of 2 tiles per turn or more; cars that just touch, side by side or nose to tail at
+         about the same speed, bump off each other unharmed. */
+      const JOLT_MIN = 1.5;
+      const hardJolt = (c) => c.jolt >= JOLT_MIN * BD.unit - 1e-6;
       const CRASH_PUSH = 0.25; // bumpy cars: how strongly a crashed car is placed the way it now heads
       const DOOMED_COST = 3; // bumpy cars: how much a tile that leads straight into the wall is avoided
       const SHOVE_COST = 0.3; // bumpy cars: how much a free tile is preferred over shoving a car off one
@@ -3159,7 +3195,8 @@
              backs off to the previous tile along its own path (again, until that tile is free).
            - Otherwise it is an inelastic crash between equal masses: momentum is shared and part of
              it is lost. Each car's momentum for next turn becomes v' = u - BOUNCE (v - u), where u is
-             the average velocity of the cars in the crash. They lose 1 top speed but skip no turns.
+             the average velocity of the cars in the crash. They skip no turns, and lose 1 top speed only if the crash changed
+             their momentum by JOLT_MIN tiles a turn or more.
              The cars that drove in back off along their own paths, like after any crash.
            - With bumpy cars on, they instead settle on the tiles around the crash tile, each nudged
              the way its new momentum points (see crashSpots), never through a wall. A car that lands
@@ -3176,6 +3213,7 @@
           c.pi = c.path.length - 1; // where along its path the car ends up
           c.mates = new Set([c]); // the cars in the same crash as this one
           c.shoved = false; // bumpy cars: pushed off its tile by another car this turn
+          c.jolt = 0; // how much a crash between cars changed its momentum (it is damaged if a lot)
         }
         const join = (cs) => {
           const m = new Set(cs.flatMap((c) => [...c.mates]));
@@ -3189,6 +3227,7 @@
             E = TL(c.pick.t);
           return { x: E.x - A.x, y: E.y - A.y };
         };
+        const jolt = (c, a, b) => (c.jolt = Math.max(c.jolt, Math.hypot(b.x - a.x, b.y - a.y)));
         const share = (va, vb) => {
           // a crash between two cars of equal mass: each one's momentum afterwards
           const ux = (va.x + vb.x) / 2,
@@ -3227,10 +3266,16 @@
                   moved: q.moved,
                   bumped: q.bumped,
                   shoved: q.shoved,
+                  jolt: q.jolt,
                 },
                 cnv: c.nv,
+                cjolt: c.jolt,
               };
-              [c.nv, q.nv] = share(c.nv, velOf(q));
+              const vc = c.nv,
+                vq = velOf(q);
+              [c.nv, q.nv] = share(vc, vq);
+              jolt(c, vc, c.nv);
+              jolt(q, vq, q.nv);
               if (!q.hit) q.hit = LP({ t: job.at });
               q.crash = q.crash || 'car';
               q.shoved = true;
@@ -3255,6 +3300,7 @@
               const q = cs[0];
               Object.assign(q, undo.q);
               job.by.nv = undo.cnv;
+              job.by.jolt = undo.cjolt;
               pinned.add(q);
               todo.push({ at: job.from, cs: [job.by], from: job.from });
               continue;
@@ -3326,6 +3372,7 @@
           for (const c of ps) {
             const w = v.get(c);
             c.nv = { x: ux - BOUNCE * (w.x - ux), y: uy - BOUNCE * (w.y - uy) };
+            jolt(c, w, c.nv);
             if (c.moved) c.crash = c.crash || 'car';
             else c.bumped = true;
           }
@@ -3510,7 +3557,7 @@
             if (c.crash === 'car') {
               c.vx = c.nv.x;
               c.vy = c.nv.y;
-              c.damage++;
+              if (hardJolt(c)) c.damage++;
               marks.push({ x: c.hit.x, y: c.hit.y, i: c.i });
             } else if (c.crash) {
               c.vx = c.vy = 0;
@@ -3539,7 +3586,7 @@
             c.bumped = false;
             c.vx = c.nv.x;
             c.vy = c.nv.y;
-            c.damage++;
+            if (hardJolt(c)) c.damage++;
           }
         if (cfg.death)
           for (const c of cars)
@@ -3697,7 +3744,7 @@
           h += `<div><label><input type="checkbox" data-opt="pad" ${cfg.pad ? 'checked' : ''}> touch controls (big buttons)</label></div>`;
           h += `<button class="big" data-act="go">Start race!</button>`;
           h += onlineHtml();
-          h += `<p class="muted" style="line-height:17px;margin-top:20px">Each turn your car repeats its last move, shifted by one step in any direction (8 on squares, 6 on hexagons). ${cfg.rt ? 'Everyone picks at the same time, and each car moves the moment its driver picks: quick drivers move first, the others see it and can react.' : cfg.seq ? 'Cars move one at a time, in a new random order every round.' : 'Everyone picks in secret, then all cars move at once.'}<br>Hit the edge, or a car that is standing still, and you stop dead, sit in the pits (longer the faster you were going) and lose 1 top speed for the rest of the race. Two moving cars that hit each other bounce instead: they share their momentum, lose some of it, and lose 1 top speed, but skip no turns.</p>`;
+          h += `<p class="muted" style="line-height:17px;margin-top:20px">Each turn your car repeats its last move, shifted by one step in any direction (8 on squares, 6 on hexagons). ${cfg.rt ? 'Everyone picks at the same time, and each car moves the moment its driver picks: quick drivers move first, the others see it and can react.' : cfg.seq ? 'Cars move one at a time, in a new random order every round.' : 'Everyone picks in secret, then all cars move at once.'}<br>Hit the edge, or a car that is standing still, and you stop dead, sit in the pits (longer the faster you were going) and lose 1 top speed for the rest of the race. Two moving cars that hit each other bounce instead: they share their momentum and lose some of it, but skip no turns; a hard crash costs them 1 top speed, a gentle bump nothing.</p>`;
           side.innerHTML = h;
           hud.innerHTML = '';
           paintMini();
@@ -4841,7 +4888,7 @@
           <h2>Crashes</h2>
           <ul>
             <li><b>Wall</b> (or a car standing still): you stop at the edge, sit in the pits for half your speed in turns, and lose 1 top speed.</li>
-            <li><b>Two moving cars</b> that end on the same spot bounce: each stops just short, they share their momentum and lose some of it, and each loses 1 top speed. Nobody goes to the pits.</li>
+            <li><b>Two moving cars</b> that end on the same spot bounce: each stops just short, they share their momentum and lose some of it. Nobody goes to the pits. A hard crash costs each 1 top speed; cars that just touch at about the same speed bump off unharmed.</li>
             <li><b>Bumpy cars</b> (a setup option): crashed cars land around the crash instead, nudged the way they are now heading, and shove any moving car they land on, which can shove the next one. Each car loses at most 1 top speed per turn.</li>
             <li><b>3 hits = death</b> (a setup option): your third crash puts you out of the race.</li>
           </ul>
