@@ -1547,12 +1547,41 @@
           let s = hint;
           for (let k = 1; k <= n; k++) {
             const x = ax + ((bx - ax) * k) / n,
-              y = ay + ((by - ay) * k) / n,
-              d = T.projNear(x, y, s, win),
+              y = ay + ((by - ay) * k) / n;
+            let d = T.projNear(x, y, s, win),
               p = T.at(s + d);
+            if (Math.hypot(p.x - x, p.y - y) > p.w + 0.3) {
+              // Lost the road nearby. On a hairpin or a loop tighter than the road is wide, the car can
+              // cross the inside of the bend in one small step and skip a stretch of centreline. That
+              // stretch counts if it is at most half a turn around the bend (a hairpin), or if the car
+              // drove right over all of it (a loop with no hole in the middle). Cutting across a real
+              // loop, one with a hole you can see through, skips more and does not count.
+              const d2 = T.projNear(x, y, s, win + 8 * T.at(s).w),
+                p2 = T.at(s + d2);
+              if (
+                Math.hypot(p2.x - x, p2.y - y) <= p2.w + 0.3 &&
+                (Math.abs(d2) <= Math.PI * T.at(s).w || T.covered(s, d2, ax, ay, x, y))
+              ) {
+                d = d2;
+                p = p2;
+              }
+            }
             if (Math.hypot(p.x - x, p.y - y) <= p.w + 0.3) s += d;
           }
           return s - hint;
+        };
+        // is every centreline point between s and s+d within reach of the segment (ax,ay)-(bx,by)?
+        T.covered = (s, d, ax, ay, bx, by) => {
+          const vx = bx - ax,
+            vy = by - ay,
+            vv = vx * vx + vy * vy || 1e-9,
+            k = Math.ceil(Math.abs(d) / step);
+          for (let j = 0; j <= k; j++) {
+            const p = T.at(s + (d * j) / Math.max(1, k)),
+              u = Math.max(0, Math.min(1, ((p.x - ax) * vx + (p.y - ay) * vy) / vv));
+            if (Math.hypot(ax + u * vx - p.x, ay + u * vy - p.y) > p.w + 0.3) return false;
+          }
+          return true;
         };
         T.at = (s) => pts[((Math.round(s / step) % N) + N) % N]; // the centreline sample at progress s
         T.step = step;

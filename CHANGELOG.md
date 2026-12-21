@@ -17,6 +17,12 @@ and version numbers follow [Semantic Versioning](https://semver.org/).
 - When two or more people race, the last one still racing is asked whether
   they would still like to finish; if not, a bot drives their car home.
 
+### Fixed
+- On tight hairpins (where the road is wider than the bend), cutting through
+  the inside of the bend could stop a car's progress from counting, so a
+  human could cross the finish line without finishing. Progress now follows
+  the car through such bends; cutting across a real loop still does not count.
+
 ### Changed
 - The race header is simpler and keeps its size: it shows the message, the
   car driven on this device (on a shared device, whoever is picking), and a
