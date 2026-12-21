@@ -18,10 +18,12 @@ and version numbers follow [Semantic Versioning](https://semver.org/).
   they would still like to finish; if not, a bot drives their car home.
 
 ### Fixed
-- On tight hairpins (where the road is wider than the bend), cutting through
-  the inside of the bend could stop a car's progress from counting, so a
-  human could cross the finish line without finishing. Progress now follows
-  the car through such bends; cutting across a real loop still does not count.
+- Taking the inside of a sharp corner (say 90°) or a tight hairpin could stop
+  a car's progress from counting, so a human could cross the finish line
+  without finishing. On the inside of such a corner the nearest point of the
+  centreline jumps from one side of the corner to the other in one small
+  step, which progress took for a short cut. Progress now follows the car
+  through these corners; cutting across a real loop still does not count.
 
 ### Changed
 - The race header is simpler and keeps its size: it shows the message, the

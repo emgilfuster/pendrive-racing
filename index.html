@@ -1551,8 +1551,9 @@
             let d = T.projNear(x, y, s, win),
               p = T.at(s + d);
             if (Math.hypot(p.x - x, p.y - y) > p.w + 0.3) {
-              // Lost the road nearby. On a hairpin or a loop tighter than the road is wide, the car can
-              // cross the inside of the bend in one small step and skip a stretch of centreline. That
+              // Lost the road nearby. On the inside of a sharp corner, a hairpin or a loop tighter than
+              // the road is wide, the nearest centreline point jumps across the bend in one small step,
+              // skipping a stretch of centreline. That
               // stretch counts if it is at most half a turn around the bend (a hairpin), or if the car
               // drove right over all of it (a loop with no hole in the middle). Cutting across a real
               // loop, one with a hole you can see through, skips more and does not count.
