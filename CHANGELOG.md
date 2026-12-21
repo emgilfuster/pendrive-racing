@@ -6,6 +6,8 @@ and version numbers follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-21
+
 ### Added
 - Bumpy cars, a setup option (off by default): after a crash between moving
   cars, the cars settle on the tiles around the crash, each nudged the way
@@ -112,7 +114,8 @@ First numbered release.
 - Touch controls and pinch zoom for phones.
 - MIT licence.
 
-[Unreleased]: https://github.com/emgilfuster/pendrive-racing/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/emgilfuster/pendrive-racing/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/emgilfuster/pendrive-racing/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/emgilfuster/pendrive-racing/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/emgilfuster/pendrive-racing/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/emgilfuster/pendrive-racing/releases/tag/v0.1.0
