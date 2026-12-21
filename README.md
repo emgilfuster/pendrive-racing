@@ -86,7 +86,8 @@ waiting; online, they get their car back for the next race.
   momentum by 1.5 tiles a turn or more (for two cars, a difference in speed
   of about 2 or more). Cars that just touch, side by side or nose to tail at
   about the same speed, bump off each other unharmed. On the page a crash
-  that cost top speed leaves a big star, a harmless bump a small )( mark.
+  that cost top speed leaves a big star, a harmless bump a small puff of
+  dust, in the colours of all the cars involved.
   Each damage point
   lowers your top speed by 1 for the rest of the race, down to a minimum of
   2, and counts as a hit in 3 hits = death.

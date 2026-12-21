@@ -35,7 +35,7 @@ and version numbers follow [Semantic Versioning](https://semver.org/).
   that just touch at about the same speed bump off unharmed. In test races
   almost all crashes between cars were such gentle bumps.
   On the page a crash that cost top speed leaves a big star, a harmless bump
-  a small )( mark.
+  a small puff of dust, in the colours of all the cars involved.
 - Bots no longer all take the single best move: each picks at random,
   weighted towards better moves, with its own temper (how loosely it chooses),
   so bots drive different lines instead of queueing one behind the other. In

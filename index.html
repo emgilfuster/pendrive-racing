@@ -2346,32 +2346,37 @@
               g.fill();
             }
           }
-          // crash scribbles: a big jagged star for a crash that cost top speed, a small ")(" for a
-          // bump between cars that cost nothing
+          // crash scribbles: a big jagged star for a crash that cost top speed, a small puff of
+          // dust for a bump between cars that cost nothing; in the colours of every car involved
           for (const m of replay ? replayMarks() : marks) {
-            g.strokeStyle = COLORS[m.i].c;
-            g.beginPath();
+            const cs = m.cs || [m.i],
+              col = (k) => COLORS[cs[k % cs.length]].c;
             if (m.bump) {
               g.globalAlpha = 0.85;
-              g.lineWidth = 0.09;
-              for (const k of [-1, 1]) {
-                // two short curved strokes facing each other: ")("
-                const cx = m.x - k * 0.5,
-                  a0 = k > 0 ? -0.75 : Math.PI - 0.75;
-                g.moveTo(cx + 0.38 * Math.cos(a0), m.y + 0.38 * Math.sin(a0));
-                g.arc(cx, m.y, 0.38, a0, a0 + 1.5);
-              }
+              g.lineWidth = 0.07;
+              [
+                [-0.25, 0.08, 0.2],
+                [0.02, -0.12, 0.24],
+                [0.28, 0.09, 0.18],
+              ].forEach(([dx, dy, r], k) => {
+                g.strokeStyle = col(k);
+                g.beginPath();
+                g.arc(m.x + dx, m.y + dy, r, 0, 7);
+                g.stroke();
+              });
             } else {
               g.globalAlpha = 0.9;
               g.lineWidth = 0.11;
               for (let a = 0; a < 6; a++) {
                 const t = (a * Math.PI) / 6 + 0.2,
                   r = a & 1 ? 0.38 : 0.62;
+                g.strokeStyle = col(a);
+                g.beginPath();
                 g.moveTo(m.x - r * Math.cos(t), m.y - r * Math.sin(t));
                 g.lineTo(m.x + r * Math.cos(t), m.y + r * Math.sin(t));
+                g.stroke();
               }
             }
-            g.stroke();
           }
           // the picking player's options; a red cross marks a move that would hit a wall
           const pk = replay ? null : picker();
@@ -3076,6 +3081,11 @@
          speed of 2 tiles per turn or more; cars that just touch, side by side or nose to tail at
          about the same speed, bump off each other unharmed. */
       const JOLT_MIN = 1.5;
+      // the colours of the cars in c's crash, c's own first
+      const crashCols = (c) => [
+        c.i,
+        ...[...(c.mates || [])].map((k) => k.i).filter((i) => i !== c.i),
+      ];
       const hardJolt = (c) => c.jolt >= JOLT_MIN * BD.unit - 1e-6;
       const CRASH_PUSH = 0.25; // bumpy cars: how strongly a crashed car is placed the way it now heads
       const DOOMED_COST = 3; // bumpy cars: how much a tile that leads straight into the wall is avoided
@@ -3572,7 +3582,7 @@
               c.vy = c.nv.y;
               const hard = hardJolt(c);
               if (hard) c.damage++;
-              marks.push({ x: c.hit.x, y: c.hit.y, i: c.i, bump: !hard });
+              marks.push({ x: c.hit.x, y: c.hit.y, i: c.i, cs: crashCols(c), bump: !hard });
             } else if (c.crash) {
               c.vx = c.vy = 0;
               c.damage++;
@@ -3603,7 +3613,7 @@
             const hard = hardJolt(c),
               P = LP(c);
             if (hard) c.damage++;
-            marks.push({ x: P.x, y: P.y, i: c.i, bump: !hard });
+            marks.push({ x: P.x, y: P.y, i: c.i, cs: crashCols(c), bump: !hard });
           }
         if (cfg.death)
           for (const c of cars)
@@ -4905,7 +4915,7 @@
           <h2>Crashes</h2>
           <ul>
             <li><b>Wall</b> (or a car standing still): you stop at the edge, sit in the pits for half your speed in turns, and lose 1 top speed.</li>
-            <li><b>Two moving cars</b> that end on the same spot bounce: each stops just short, they share their momentum and lose some of it. Nobody goes to the pits. A hard crash costs each 1 top speed and leaves a big star on the page; cars that just touch at about the same speed bump off unharmed, leaving a small )( mark.</li>
+            <li><b>Two moving cars</b> that end on the same spot bounce: each stops just short, they share their momentum and lose some of it. Nobody goes to the pits. A hard crash costs each 1 top speed and leaves a big star in both cars' colours; cars that just touch at about the same speed bump off unharmed, leaving a small puff of dust.</li>
             <li><b>Bumpy cars</b> (a setup option): crashed cars land around the crash instead, nudged the way they are now heading, and shove any moving car they land on, which can shove the next one. Each car loses at most 1 top speed per turn.</li>
             <li><b>3 hits = death</b> (a setup option): your third crash puts you out of the race.</li>
           </ul>
