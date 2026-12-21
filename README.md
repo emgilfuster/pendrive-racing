@@ -191,8 +191,13 @@ until you are back where you left the line. A loop may cross itself, but:
 
 ## Bots
 
-A bot looks five turns ahead for the line that gains the most ground, and only
-accepts positions it could still brake to a stop from. A bot that ends up off
+A bot looks five turns ahead at how much ground each of its moves could gain,
+and only accepts positions it could still brake to a stop from. It does not
+always take the best move: it picks at random, weighted towards the better
+ones (a move worth one tile less is about e to the power 1/temper times less
+likely). Each bot gets its own temper at the start of a race, between 0.4
+(sharp) and 1.2 (loose), so bots drive different lines instead of queueing on
+the same one. A bot that ends up off
 its stretch of the line (after a crash or a bump at a crossing) drives back to
 where it left it, then carries on. Bots follow the same
 top speed and damage rules as humans and never see a human's hidden

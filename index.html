@@ -2693,6 +2693,8 @@
         }
         return dist;
       }
+      // how loosely bots choose (see botPick): each bot gets a temper between these at the start
+      const BOT_TEMPER = [0.4, 1.2];
       function botPick(c) {
         buildFast(track);
         const cap = topSpeed(c),
@@ -2743,7 +2745,8 @@
           memo.set(key, best);
           return best;
         };
-        const others = cars.filter((k) => k !== c && !k.finished);
+        const others = cars.filter((k) => k !== c && !k.finished),
+          scored = [];
         let best = null,
           bv = -1e8;
         for (const o of opts) {
@@ -2768,13 +2771,23 @@
               const a = aimOf(k);
               if (a === o.t || TL(a).nb.includes(o.t)) v -= 1;
             }
-          v += Math.random() * 0.3;
+          if (v > -1e8) scored.push({ o, v });
           if (v > bv) {
             bv = v;
             best = o;
           }
         }
-        if (best) return best;
+        if (best) {
+          /* Pick at random, weighted by how good each move looks: a move worth x less progress
+             (counted 5 moves ahead, in tiles) is e^(x / temper) times less likely. Each bot has its
+             own temper, so bots drive different lines instead of queueing on the same one. */
+          const T = Math.max(0.05, c.temper || BOT_TEMPER[0]);
+          let sum = 0;
+          for (const e of scored) sum += e.w = Math.exp((e.v - bv) / (T * BD.unit));
+          let r = Math.random() * sum;
+          for (const e of scored) if ((r -= e.w) <= 0) return e.o;
+          return best;
+        }
         const slow = (a, b) => vlen(a.vx, a.vy) - vlen(b.vx, b.vy); // doomed: crash as gently as possible
         return opts.filter((o) => !o.bad).sort(slow)[0] || opts.sort(slow)[0];
       }
@@ -2931,6 +2944,7 @@
             pick: null,
             finished: null,
             human: !(cfg.bots[i] && !cfg.owners[i]), // started the race with a person driving
+            temper: BOT_TEMPER[0] + Math.random() * (BOT_TEMPER[1] - BOT_TEMPER[0]), // bot style
           };
         });
         round = 1;

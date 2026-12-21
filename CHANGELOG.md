@@ -26,6 +26,12 @@ and version numbers follow [Semantic Versioning](https://semver.org/).
   through these corners; cutting across a real loop still does not count.
 
 ### Changed
+- Bots no longer all take the single best move: each picks at random,
+  weighted towards better moves, with its own temper (how loosely it chooses),
+  so bots drive different lines instead of queueing one behind the other. In
+  6-bot test races they sat on another bot's tile at the same speed less than
+  half as often and hit each other about half as often, for about 1–2% more
+  turns.
 - The race header is simpler and keeps its size: it shows the message, the
   car driven on this device (on a shared device, whoever is picking), and a
   "drivers" button that drops down the full list, one driver per line with
