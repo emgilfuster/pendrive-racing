@@ -2346,17 +2346,30 @@
               g.fill();
             }
           }
-          // crash scribbles
+          // crash scribbles: a big jagged star for a crash that cost top speed, a small ")(" for a
+          // bump between cars that cost nothing
           for (const m of replay ? replayMarks() : marks) {
             g.strokeStyle = COLORS[m.i].c;
-            g.globalAlpha = 0.85;
-            g.lineWidth = 0.08;
             g.beginPath();
-            for (let a = 0; a < 4; a++) {
-              const t = (a * Math.PI) / 4 + 0.2,
-                r = a & 1 ? 0.3 : 0.45;
-              g.moveTo(m.x - r * Math.cos(t), m.y - r * Math.sin(t));
-              g.lineTo(m.x + r * Math.cos(t), m.y + r * Math.sin(t));
+            if (m.bump) {
+              g.globalAlpha = 0.85;
+              g.lineWidth = 0.09;
+              for (const k of [-1, 1]) {
+                // two short curved strokes facing each other: ")("
+                const cx = m.x - k * 0.5,
+                  a0 = k > 0 ? -0.75 : Math.PI - 0.75;
+                g.moveTo(cx + 0.38 * Math.cos(a0), m.y + 0.38 * Math.sin(a0));
+                g.arc(cx, m.y, 0.38, a0, a0 + 1.5);
+              }
+            } else {
+              g.globalAlpha = 0.9;
+              g.lineWidth = 0.11;
+              for (let a = 0; a < 6; a++) {
+                const t = (a * Math.PI) / 6 + 0.2,
+                  r = a & 1 ? 0.38 : 0.62;
+                g.moveTo(m.x - r * Math.cos(t), m.y - r * Math.sin(t));
+                g.lineTo(m.x + r * Math.cos(t), m.y + r * Math.sin(t));
+              }
             }
             g.stroke();
           }
@@ -3557,8 +3570,9 @@
             if (c.crash === 'car') {
               c.vx = c.nv.x;
               c.vy = c.nv.y;
-              if (hardJolt(c)) c.damage++;
-              marks.push({ x: c.hit.x, y: c.hit.y, i: c.i });
+              const hard = hardJolt(c);
+              if (hard) c.damage++;
+              marks.push({ x: c.hit.x, y: c.hit.y, i: c.i, bump: !hard });
             } else if (c.crash) {
               c.vx = c.vy = 0;
               c.damage++;
@@ -3586,7 +3600,10 @@
             c.bumped = false;
             c.vx = c.nv.x;
             c.vy = c.nv.y;
-            if (hardJolt(c)) c.damage++;
+            const hard = hardJolt(c),
+              P = LP(c);
+            if (hard) c.damage++;
+            marks.push({ x: P.x, y: P.y, i: c.i, bump: !hard });
           }
         if (cfg.death)
           for (const c of cars)
@@ -4888,7 +4905,7 @@
           <h2>Crashes</h2>
           <ul>
             <li><b>Wall</b> (or a car standing still): you stop at the edge, sit in the pits for half your speed in turns, and lose 1 top speed.</li>
-            <li><b>Two moving cars</b> that end on the same spot bounce: each stops just short, they share their momentum and lose some of it. Nobody goes to the pits. A hard crash costs each 1 top speed; cars that just touch at about the same speed bump off unharmed.</li>
+            <li><b>Two moving cars</b> that end on the same spot bounce: each stops just short, they share their momentum and lose some of it. Nobody goes to the pits. A hard crash costs each 1 top speed and leaves a big star on the page; cars that just touch at about the same speed bump off unharmed, leaving a small )( mark.</li>
             <li><b>Bumpy cars</b> (a setup option): crashed cars land around the crash instead, nudged the way they are now heading, and shove any moving car they land on, which can shove the next one. Each car loses at most 1 top speed per turn.</li>
             <li><b>3 hits = death</b> (a setup option): your third crash puts you out of the race.</li>
           </ul>
