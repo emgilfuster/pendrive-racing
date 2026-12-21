@@ -30,12 +30,11 @@ and version numbers follow [Semantic Versioning](https://semver.org/).
   turns, so they are as likely to crash into a bot as into a human. Instead
   each bot guesses where every car that has not moved yet is likely to go,
   and steers clear of tiles another car will probably take.
-- A crash between moving cars costs top speed (and a hit) only if it was
-  hard: if it changed the car's momentum by 1.5 tiles a turn or more. Cars
-  that just touch at about the same speed bump off unharmed. In test races
-  almost all crashes between cars were such gentle bumps.
-  On the page a crash that cost top speed leaves a big star, a harmless bump
-  a small puff of dust, in the colours of all the cars involved.
+- Cars that nudge each other at a crawl (speeds adding up to less than 2.5
+  tiles a turn) bump off unharmed; any faster crash between cars still costs
+  top speed and a hit. On the page a crash that cost top speed leaves a big
+  star, a harmless bump a few small rings, in the colours of all the cars
+  involved.
 - Bots no longer all take the single best move: each picks at random,
   weighted towards better moves, with its own temper (how loosely it chooses),
   so bots drive different lines instead of queueing one behind the other. In

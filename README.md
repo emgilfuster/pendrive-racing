@@ -82,12 +82,11 @@ of bots), the last one still racing is asked whether they would still like
 to finish. If not, a bot drives their car home, so the others are not kept
 waiting; online, they get their car back for the next race.
 - Every crash into a wall or a standing car costs one damage point. A crash
-  between moving cars costs one only if it was hard: if it changed the car's
-  momentum by 1.5 tiles a turn or more (for two cars, a difference in speed
-  of about 2 or more). Cars that just touch, side by side or nose to tail at
-  about the same speed, bump off each other unharmed. On the page a crash
-  that cost top speed leaves a big star, a harmless bump a small puff of
-  dust, in the colours of all the cars involved.
+  between moving cars costs one unless both cars were crawling: if a car's
+  speed plus the fastest other car's in the crash adds up to less than 2.5
+  tiles a turn, they bump off each other unharmed. On the page a crash that
+  cost top speed leaves a big star, a harmless bump a few small rings, in the
+  colours of all the cars involved.
   Each damage point
   lowers your top speed by 1 for the rest of the race, down to a minimum of
   2, and counts as a hit in 3 hits = death.
