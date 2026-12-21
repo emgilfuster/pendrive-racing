@@ -6,6 +6,18 @@ and version numbers follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+- New car colours: red, orange, sky blue, green, magenta and black. Each
+  stands out against the paper (the old yellow barely did), against the blue
+  ink of the road and doodles, and against the other cars.
+- Lakes and tree tops are drawn along the paper's own tiles: squares on
+  squared paper, hexagons on hexagon paper, rhombs, kites and darts, or hats.
+  Where the tiles are too big for a tree (2× tiles), trees stay doodles.
+
+### Fixed
+- In fast replay a car that came to a stop, or stood still, overshot and
+  swung back round; it now slows to a halt facing the way it was going.
+
 ## [0.4.0] - 2026-12-21
 
 ### Added
