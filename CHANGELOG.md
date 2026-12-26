@@ -6,6 +6,8 @@ and version numbers follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-26
+
 ### Added
 - Drivers pick their colour: tap a car on the setup screen (or, online, in the
   lobby) and choose from nine colours. Three new ones join the six: brown,
@@ -150,7 +152,8 @@ First numbered release.
 - Touch controls and pinch zoom for phones.
 - MIT licence.
 
-[Unreleased]: https://github.com/emgilfuster/pendrive-racing/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/emgilfuster/pendrive-racing/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/emgilfuster/pendrive-racing/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/emgilfuster/pendrive-racing/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/emgilfuster/pendrive-racing/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/emgilfuster/pendrive-racing/compare/v0.1.0...v0.2.0
