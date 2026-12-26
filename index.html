@@ -4155,7 +4155,9 @@
         h += `<button class="go" data-act="padgo" ${hover ? '' : 'disabled'}>${hover ? 'go ✓' : 'pick a direction'}</button>`;
         el.style.width = Math.max(186, x1 - x0 + B) + 'px';
         el.style.height = y1 - y0 + B + 54 + 'px';
-        el.className = 'on' + (cw < ch ? ' port' : '');
+        // measure the stage now: on the first turn cw/ch may still be the setup screen's
+        const st = $('#stage');
+        el.className = 'on' + (st.clientWidth < st.clientHeight ? ' port' : '');
         el.innerHTML = h;
       }
       function toggleMenu(open) {

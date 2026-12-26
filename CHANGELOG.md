@@ -24,6 +24,9 @@ and version numbers follow [Semantic Versioning](https://semver.org/).
   Where the tiles are too big for a tree (2× tiles), trees stay doodles.
 
 ### Fixed
+- On phones held upright the touch controls showed at the bottom right on a
+  race's first turn and jumped to the middle at the first tap; they now start
+  in the middle.
 - In fast replay a car that came to a stop, or stood still, overshot and
   swung back round; it now slows to a halt facing the way it was going.
 
