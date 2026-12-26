@@ -118,10 +118,10 @@ a diagonal step therefore counts as about 1.4.
 | Option | What it does |
 |---|---|
 | Course | Four built-in courses, plus any you have drawn |
-| Drivers | 1–6 cars; each can be a human or a bot |
+| Drivers | 1–6 cars; each can be a human or a bot. Tap a car to pick its colour from nine (red, orange, sky, green, magenta, black, brown, teal, plum); a colour another driver has is greyed out, so no two cars share one. Online guests pick theirs in the lobby |
 | Laps | 1, 2 or 3 |
 | Top speed | 6, 7 or 8 steps per turn |
-| Paper | Squares, hexagons, Penrose rhombs, kites & darts, or hats. Every course works on all of them. A close-up next to the options shows the paper at the chosen tile size, with a car and its options |
+| Paper | Squares, hexagons, Penrose rhombs, kites & darts, or hats. Every course works on all of them. A close-up next to the options shows the paper at the chosen tile size, with a car and its options. Each race slides the paper by a random amount (within one cell on squares and hexagons, up to a tile's width on the tilings), so the best lines round the curves change from race to race |
 | Tile size | 1× or 2×. Bigger tiles make every step longer on the same course, so races are shorter. Top speed counts tiles |
 | Turns | All at once (secret picks), one by one (in a random order each round), or real time (online only) |
 | Bumpy cars | Crashed cars settle around the crash and shove the cars next to them, in a chain (see Crashing). Off by default |

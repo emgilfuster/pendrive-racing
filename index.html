@@ -549,6 +549,29 @@
         font-size: 26px;
         letter-spacing: 5px;
       }
+      .carbtn {
+        padding: 1px 3px;
+        line-height: 0;
+      }
+      .swatches {
+        gap: 4px;
+        flex-wrap: wrap;
+        margin: -2px 0 6px 36px;
+      }
+      .swatches .sw {
+        width: 24px;
+        height: 24px;
+        padding: 0;
+        border-radius: 50%;
+        border: 2px solid #fdfcf7;
+        box-shadow: 0 0 0 1px rgba(28, 63, 170, 0.35);
+      }
+      .swatches .sw.on {
+        box-shadow: 0 0 0 2px #1c3faa;
+      }
+      .swatches .sw:disabled {
+        opacity: 0.18;
+      }
       #mini {
         display: none;
         position: absolute;
@@ -746,6 +769,8 @@
       // Car colours: far apart for everyone, including red-green and blue-yellow colour blindness
       // (smallest CIEDE2000 difference between two cars: 32 for normal vision, 21 for simulated
       // protan and deutan vision, 16 for tritan). c = body and trail, d = darker, for text.
+      // the colour of car (driver slot) i: each driver picks one, and no two share one
+      const COL = (i) => COLORS[cfg.colors[i] ?? i];
       const COLORS = [
         // chosen to stand apart from each other, from the blue ink and from the paper (each at
         // least 3:1 against the paper; no two closer than 33 in CIEDE2000 colour difference)
@@ -755,6 +780,11 @@
         { name: 'Green', c: '#3a7a12', d: '#28550c' },
         { name: 'Magenta', c: '#d61ad6', d: '#951296' },
         { name: 'Black', c: '#24262b', d: '#111214' },
+        // three more to choose from (players pick their colour): darker, but still clear of the
+        // others and of the ink (no closer than 24 to any colour)
+        { name: 'Brown', c: '#623b0e', d: '#3f2609' },
+        { name: 'Teal', c: '#0e625d', d: '#08403d' },
+        { name: 'Plum', c: '#6d034a', d: '#470230' },
       ];
       /* The logo: a ballpoint pen as the flagpole, a chequered flag cut from a real Penrose rhomb
          tiling (thin rhombs inked, fat ones left blank), the name, and the line the pen draws. */
@@ -828,8 +858,14 @@
       let BD = null;
       const boardCache = {};
       function useBoard() {
-        const k = cfg.paper + '@' + cfg.cell;
-        return (BD = boardCache[k] || (boardCache[k] = makeBoard(cfg.paper, cfg.cell)));
+        const sh = cfg.shift || [0, 0],
+          k = cfg.paper + '@' + cfg.cell + '@' + sh.join(',');
+        if (!boardCache[k]) {
+          const old = Object.keys(boardCache);
+          if (old.length > 4) delete boardCache[old[0]]; // keep a few: a board is big
+          boardCache[k] = makeBoard(cfg.paper, cfg.cell, sh);
+        }
+        return (BD = boardCache[k]);
       }
       const TL = (id) => BD.tiles[id];
       const LP = (o) => {
@@ -838,19 +874,25 @@
       };
       const vlen = (vx, vy) => Math.hypot(vx, vy) / BD.unit;
 
-      function makeBoard(kind, G) {
+      /* The paper is slid by a random amount at the start of each race (sh: two numbers in 0..1),
+         so the tiles sit differently against the course and the best lines round each curve change
+         from one race to the next. On squares and hexagons it is a random point of one cell of the
+         lattice; the tilings, having no cells, are slid by up to a tile's width either way. */
+      function makeBoard(kind, G, sh = [0, 0]) {
         if (kind === 'square' || kind === 'hex') {
           const hex = kind === 'hex',
             tiles = [],
             idx = new Map(),
-            r = G / Math.sqrt(3);
+            r = G / Math.sqrt(3),
+            ox = (sh[0] + (hex ? sh[1] / 2 : 0)) * G,
+            oy = sh[1] * (hex ? HH : 1) * G;
           const bMax = Math.ceil((H + 3) / (hex ? HH * G : G));
           for (let b = -3; b <= bMax; b++) {
             const a0 = hex ? -Math.ceil(b / 2) - 3 : -3,
               a1 = Math.ceil((W + 3) / G) - (hex ? Math.floor(b / 2) : 0);
             for (let a = a0; a <= a1; a++) {
-              const x = (hex ? a + b * 0.5 : a) * G,
-                y = (hex ? b * HH : b) * G;
+              const x = (hex ? a + b * 0.5 : a) * G + ox,
+                y = (hex ? b * HH : b) * G + oy;
               const poly = hex
                 ? [
                     [x, y - r],
@@ -895,6 +937,8 @@
               .filter((i) => i !== undefined);
           const at = (x, y) => {
             let a, b;
+            x -= ox;
+            y -= oy;
             if (!hex) {
               a = Math.round(x / G);
               b = Math.round(y / G);
@@ -917,7 +961,7 @@
             const i = idx.get(a + ',' + b);
             return i === undefined ? -1 : i;
           };
-          return finishBoard({ kind, unit: G, tiles, at, lattice: true });
+          return finishBoard({ kind, unit: G, tiles, at, lattice: true, ox, oy });
         }
         // aperiodic tilings: generate around the origin, scale so the average tile has area G², centre on the page
         const polys =
@@ -942,12 +986,14 @@
           return [cx / (6 * A), cy / (6 * A)];
         });
         const f = G / Math.sqrt(tot / polys.length),
-          tiles = [];
+          tiles = [],
+          X0 = W / 2 + (2 * sh[0] - 1) * G,
+          Y0 = H / 2 + (2 * sh[1] - 1) * G;
         polys.forEach((q, i) => {
-          const x = cen[i][0] * f + W / 2,
-            y = cen[i][1] * f + H / 2;
+          const x = cen[i][0] * f + X0,
+            y = cen[i][1] * f + Y0;
           if (x > -3 && x < W + 3 && y > -3 && y < H + 3)
-            tiles.push({ x, y, poly: q.map(([a, b]) => [a * f + W / 2, b * f + H / 2]) });
+            tiles.push({ x, y, poly: q.map(([a, b]) => [a * f + X0, b * f + Y0]) });
         });
         // spatial hash for lookups
         const HS = 2 * G,
@@ -1686,7 +1732,9 @@
         death: false, // 3 hits = death: a car that crashes 3 times is out of the race
         pad: matchMedia('(pointer:coarse)').matches,
         owners: [null, null, null, null, null, null],
-        names: COLORS.map((c) => c.name),
+        names: COLORS.slice(0, 6).map((c) => c.name),
+        colors: [0, 1, 2, 3, 4, 5], // each driver's colour (an index into COLORS)
+        shift: [0, 0], // how far the paper is slid this race (see makeBoard)
       };
       let mode = 'setup'; // setup | race | editor
       let track = makeTrack(allCourses()[0]);
@@ -1775,7 +1823,7 @@
           : `<span class="dmg">${c.damage > 3 ? '✗×' + c.damage : '✗'.repeat(c.damage)}</span>`;
         return [
           `<img src="${sprite(c.i, c.damage).toDataURL()}">`,
-          `<b style="color:${COLORS[c.i].d}">${esc(c.name)}${c.bot ? ' 🤖' : c.owner ? ' 📶' : ''}</b>`,
+          `<b style="color:${COL(c.i).d}">${esc(c.name)}${c.bot ? ' 🤖' : c.owner ? ' 📶' : ''}</b>`,
           `<span class="muted" title="speed / top speed">speed ${fmtV(c)}/${topSpeed(c)}</span>`,
           `<span class="hits">${hits}</span>`,
           `<span class="muted">${cfg.laps > 1 ? `lap ${lap}/${cfg.laps}` : ''}</span>`,
@@ -1846,14 +1894,15 @@
       ];
       const spriteCache = {};
       function sprite(i, dmg) {
+        // car i's picture (in its driver's colour) with dmg damage
         dmg = Math.min(dmg, 5);
-        const key = i + ':' + dmg;
+        const key = (cfg.colors[i] ?? i) + ':' + dmg;
         if (spriteCache[key]) return spriteCache[key];
         const c = document.createElement('canvas');
         c.width = 14;
         c.height = 9;
         const g = c.getContext('2d'),
-          col = COLORS[i];
+          col = COL(i);
         const pal = {
           K: '#22252b',
           B: col.c,
@@ -1912,11 +1961,11 @@
         if (BD.kind === 'square') {
           // squared paper: cars sit on the line crossings
           g.beginPath();
-          for (let x = 0; x <= W; x += BD.unit) {
+          for (let x = BD.ox % BD.unit; x <= W; x += BD.unit) {
             g.moveTo(x, 0);
             g.lineTo(x, H);
           }
-          for (let y = 0; y <= H; y += BD.unit) {
+          for (let y = BD.oy % BD.unit; y <= H; y += BD.unit) {
             g.moveTo(0, y);
             g.lineTo(W, y);
           }
@@ -2032,16 +2081,20 @@
       function paperTiles(x0, y0, x1, y1, ok) {
         const polys = [];
         if (BD.kind === 'square') {
-          const u = BD.unit;
-          for (let i = Math.floor(x0 / u); i * u < x1; i++)
-            for (let j = Math.floor(y0 / u); j * u < y1; j++) {
-              const q = [
-                [i * u, j * u],
-                [(i + 1) * u, j * u],
-                [(i + 1) * u, (j + 1) * u],
-                [i * u, (j + 1) * u],
-              ];
-              if (ok(q, (i + 0.5) * u, (j + 0.5) * u)) polys.push(q);
+          const u = BD.unit,
+            ox = BD.ox,
+            oy = BD.oy;
+          for (let i = Math.floor((x0 - ox) / u); i * u + ox < x1; i++)
+            for (let j = Math.floor((y0 - oy) / u); j * u + oy < y1; j++) {
+              const X = i * u + ox,
+                Y = j * u + oy,
+                q = [
+                  [X, Y],
+                  [X + u, Y],
+                  [X + u, Y + u],
+                  [X, Y + u],
+                ];
+              if (ok(q, X + u / 2, Y + u / 2)) polys.push(q);
             }
         } else
           for (const t of BD.tiles)
@@ -2486,7 +2539,7 @@
         } else if (mode === 'race') {
           // pen trails
           for (const c of cars) {
-            const col = COLORS[c.i].c,
+            const col = COL(c.i).c,
               P = replay ? replayCar(c.i) : carPos(c),
               trail = replay ? replayTrail(c.i) : c.trail;
             g.strokeStyle = col;
@@ -2509,7 +2562,7 @@
           // for a bump between cars that cost nothing; in the colours of every car involved
           for (const m of replay ? replayMarks() : marks) {
             const cs = m.cs || [m.i],
-              col = (k) => COLORS[cs[k % cs.length]].c;
+              col = (k) => COL(cs[k % cs.length]).c;
             if (m.bump) {
               g.globalAlpha = 0.85;
               g.lineWidth = 0.07;
@@ -2538,7 +2591,7 @@
           const pk = replay ? null : picker();
           if (pk) {
             const c = pk,
-              col = COLORS[c.i].c,
+              col = COL(c.i).c,
               R = cands.R;
             g.strokeStyle = col;
             g.fillStyle = col;
@@ -2594,7 +2647,7 @@
               if ((!COARSE || (cfg.pad && !BD.lattice)) && o.key) {
                 const fs = R * 1.2;
                 g.globalAlpha = 1;
-                g.fillStyle = hv ? '#fdfcf7' : COLORS[c.i].d;
+                g.fillStyle = hv ? '#fdfcf7' : COL(c.i).d;
                 text(g, o.key.toUpperCase(), o.px, o.py + fs * 0.36, fs, 'center', KEYCAP);
               }
             }
@@ -2610,7 +2663,7 @@
             drawCar(g, P.x, P.y, c.ang, c.i, c.damage, c.finished ? 0.3 : 1);
             if (!c.finished && c.repair > 0 && animU == null) {
               g.globalAlpha = 0.9;
-              g.fillStyle = COLORS[c.i].d;
+              g.fillStyle = COL(c.i).d;
               text(g, 'pit ' + c.repair, P.x, P.y - 0.75, 0.8, 'center');
             }
           }
@@ -2654,7 +2707,7 @@
           const P = replay ? replayCar(car.i) : carPos(car);
           g.beginPath();
           g.arc(P.x, P.y, 3.6 / k, 0, 7);
-          g.fillStyle = COLORS[car.i].c;
+          g.fillStyle = COL(car.i).c;
           g.fill();
           g.lineWidth = 1 / k;
           g.strokeStyle = '#fdfcf7';
@@ -3172,6 +3225,8 @@
 
       function startRace() {
         raceId++;
+        cfg.shift = [Math.random(), Math.random()].map((v) => +v.toFixed(3)); // slide the paper
+        selectCourse(cfg.course);
         mode = 'race';
         const slots = track.grid.slice(0, cfg.n);
         for (let i = slots.length - 1; i > 0; i--) {
@@ -3184,7 +3239,7 @@
             i,
             owner: cfg.owners[i],
             bot: cfg.bots[i] && !cfg.owners[i],
-            name: cfg.names[i].trim() || COLORS[i].name,
+            name: cfg.names[i].trim() || COL(i).name,
             t: p.t,
             vx: 0,
             vy: 0,
@@ -3892,11 +3947,51 @@
       }
 
       /* ============================================================ sidebar */
+      // the first colour no driver has
+      const freeColor = () => COLORS.findIndex((_, k) => !cfg.colors.slice(0, cfg.n).includes(k));
+      // make sure no two drivers share a colour (after drivers are added, removed or join)
+      function fixColors() {
+        for (let j = 1; j < cfg.n; j++)
+          if (cfg.colors.slice(0, j).includes(cfg.colors[j])) {
+            const k = COLORS.findIndex((_, k) => !cfg.colors.slice(0, j).includes(k));
+            if (cfg.names[j] === COL(j).name) cfg.names[j] = COLORS[k].name;
+            cfg.colors[j] = k;
+          }
+      }
+      // driver i takes colour k, if no other driver has it; a name that was just the old colour's
+      // name follows the colour
+      function setColor(i, k) {
+        if (
+          !(k >= 0 && k < COLORS.length) ||
+          cfg.colors.some((c, j) => c === k && j !== i && j < cfg.n)
+        )
+          return;
+        if (cfg.names[i] === COL(i).name) cfg.names[i] = COLORS[k].name;
+        cfg.colors[i] = k;
+      }
+      let colPick = -1; // whose colour choices are open (driver slot), or -1
+      // the car picture, which opens the colour choices when tapped
+      const carButton = (i, mine) =>
+        mine
+          ? `<button class="carbtn" data-act="colpick" data-i="${i}" title="pick a colour"><img src="${sprite(i, 0).toDataURL()}" style="width:28px;height:18px;image-rendering:pixelated"></button>`
+          : `<img src="${sprite(i, 0).toDataURL()}" style="width:28px;height:18px;image-rendering:pixelated">`;
+      function colorRow(i) {
+        if (colPick !== i) return '';
+        let h = '<div class="row swatches">';
+        COLORS.forEach((c, k) => {
+          const taken = cfg.colors.some((x, j) => x === k && j !== i && j < cfg.n);
+          h += `<button class="sw ${cfg.colors[i] === k ? 'on' : ''}" data-act="setcol" data-i="${i}" data-k="${k}" ${taken ? 'disabled' : ''} title="${c.name}${taken ? ' (taken)' : ''}" style="background:${c.c}"></button>`;
+        });
+        return h + '</div>';
+      }
       function driverRow(i) {
-        const img = `<img src="${sprite(i, 0).toDataURL()}" style="width:28px;height:18px;image-rendering:pixelated">`;
+        const img = carButton(i, !cfg.owners[i]);
         if (cfg.owners[i])
           return `<div class="row">${img}<span style="display:inline-block;width:110px">${esc(cfg.names[i])}</span><span class="muted">online</span><button class="x" title="remove from the game" data-act="kick" data-i="${i}">✗</button></div>`;
-        return `<div class="row">${img}<input type="text" maxlength="12" data-name="${i}" value="${esc(cfg.names[i])}" style="width:110px"><button class="${cfg.bots[i] ? 'on' : ''}" data-act="bot" data-i="${i}" title="click to switch between human and bot">${cfg.bots[i] ? 'bot' : 'human'}</button></div>`;
+        return (
+          `<div class="row">${img}<input type="text" maxlength="12" data-name="${i}" value="${esc(cfg.names[i])}" style="width:110px"><button class="${cfg.bots[i] ? 'on' : ''}" data-act="bot" data-i="${i}" title="click to switch between human and bot">${cfg.bots[i] ? 'bot' : 'human'}</button></div>` +
+          colorRow(i)
+        );
       }
       const minN = () => {
         let m = 1;
@@ -3940,7 +4035,9 @@
                 : cfg.bots[i]
                   ? 'bot'
                   : "host's device";
-          h += `<div class="row"><img src="${sprite(i, 0).toDataURL()}" style="width:28px;height:18px;image-rendering:pixelated"><b style="color:${COLORS[i].d}">${esc(cfg.names[i] || COLORS[i].name)}</b><span class="muted">${who}</span></div>`;
+          h +=
+            `<div class="row">${carButton(i, cfg.owners[i] === net.me)}<b style="color:${COL(i).d}">${esc(cfg.names[i] || COL(i).name)}</b><span class="muted">${who}</span></div>` +
+            (cfg.owners[i] === net.me ? colorRow(i) : '');
         }
         h += `<h2>&nbsp;</h2><p style="line-height:20px">${cfg.laps} lap${cfg.laps > 1 ? 's' : ''} · top speed ${cfg.top} · ${PAPERS[cfg.paper]} · tiles ${cfg.cell}× · ${cfg.rt ? 'real time' : cfg.seq ? 'one by one' : 'all at once'}${cfg.bumpy ? ' · bumpy cars' : ''}${cfg.death ? ' · 3 hits = death' : ''}</p>`;
         h +=
@@ -3949,6 +4046,7 @@
         return h;
       }
       function renderSide() {
+        if (net.role !== 'client') fixColors();
         refreshPick();
         document.body.className = mode;
         const side = $('#side'),
@@ -4007,12 +4105,12 @@
             col = INK;
           if (pk) {
             msg = `${esc(pk.name)}, your move`;
-            col = COLORS[pk.i].d;
+            col = COL(pk.i).d;
           } else if (phase === 'pick') {
             const w = queue.filter((c) => !c.pick && !c.finished);
             if (w.length)
               msg = 'waiting for ' + (w.length > 1 ? w.length + ' drivers' : esc(w[0].name));
-            if (cur) col = COLORS[cur.i].d;
+            if (cur) col = COL(cur.i).d;
           }
           const sub = `round ${round}${note ? ' · ' + esc(note) : ''}`;
           const me = myCar();
@@ -4036,16 +4134,16 @@
           if (phase === 'over') {
             const w = results[0];
             m = w
-              ? `<div class="card"><h2 style="color:${COLORS[w.i].d}">🏁 ${esc(w.name)} ${cars.length > 1 ? 'wins' : 'finished'} in ${w.finished.round} turns!</h2>`
+              ? `<div class="card"><h2 style="color:${COL(w.i).d}">🏁 ${esc(w.name)} ${cars.length > 1 ? 'wins' : 'finished'} in ${w.finished.round} turns!</h2>`
               : `<div class="card"><h2>💀 Nobody finished!</h2>`;
             results.forEach((c, i) => {
-              m += `<div>${PLACE[i]} — <b style="color:${COLORS[c.i].d}">${esc(c.name)}${c.bot ? ' 🤖' : ''}</b> · ${c.finished.round} turns <span class="dmg">${'✗'.repeat(c.damage)}</span></div>`;
+              m += `<div>${PLACE[i]} — <b style="color:${COL(c.i).d}">${esc(c.name)}${c.bot ? ' 🤖' : ''}</b> · ${c.finished.round} turns <span class="dmg">${'✗'.repeat(c.damage)}</span></div>`;
             });
             cars
               .filter((c) => c.finished.dead)
               .sort((a, b) => b.finished.round - a.finished.round)
               .forEach((c) => {
-                m += `<div>💀 — <b style="color:${COLORS[c.i].d}">${esc(c.name)}${c.bot ? ' 🤖' : ''}</b> · out in round ${c.finished.round}</div>`;
+                m += `<div>💀 — <b style="color:${COL(c.i).d}">${esc(c.name)}${c.bot ? ' 🤖' : ''}</b> · out in round ${c.finished.round}</div>`;
               });
             if (guest)
               m +=
@@ -4082,7 +4180,7 @@
         }
         const ask = askCar();
         if (ask && mode === 'race' && phase !== 'over' && !menuOpen)
-          m = `<div class="card"><h2 style="color:${COLORS[ask.i].d}">${esc(ask.name)}, you're the last one racing</h2><p style="margin:0">Would you still like to finish the race?</p><button class="on" data-act="last" data-i="1">yes, keep racing</button><button data-act="last" data-i="0">no, a bot can finish it for me</button></div>`;
+          m = `<div class="card"><h2 style="color:${COL(ask.i).d}">${esc(ask.name)}, you're the last one racing</h2><p style="margin:0">Would you still like to finish the race?</p><button class="on" data-act="last" data-i="1">yes, keep racing</button><button data-act="last" data-i="0">no, a bot can finish it for me</button></div>`;
         menu.className =
           mode === 'race' && (menuOpen || m.includes('data-act="last"')) ? 'open' : '';
         menu.innerHTML = m;
@@ -4104,7 +4202,7 @@
         }
         const B = cands.length > 9 ? 50 : 58,
           S = 64,
-          col = COLORS[pk.i].c,
+          col = COL(pk.i).c,
           T = TL(cands.aim),
           dir = (o) => Math.atan2(o.Y - T.y, o.X - T.x);
         let pos;
@@ -4301,7 +4399,14 @@
           nextPicker();
           return;
         } else if (act === 'bot') cfg.bots[i] = !cfg.bots[i];
-        else if (act === 'quit') {
+        else if (act === 'colpick') colPick = colPick === i ? -1 : i;
+        else if (act === 'setcol') {
+          const k = +b.dataset.k;
+          colPick = -1;
+          if (net.role === 'client')
+            netSend({ t: 'color', k }); // the host decides, so two guests never share
+          else setColor(i, k);
+        } else if (act === 'quit') {
           replay = null;
           raceId++;
           animU = null;
@@ -4647,7 +4752,9 @@
         cfg.owners.splice(i, 1);
         cfg.owners.push(null);
         cfg.names.splice(i, 1);
-        cfg.names.push(COLORS[5].name);
+        cfg.colors.splice(i, 1);
+        cfg.colors.push(freeColor());
+        cfg.names.push(COL(5).name);
         cfg.bots.splice(i, 1);
         cfg.bots.push(false);
         cfg.n = Math.max(1, cfg.n - 1);
@@ -4698,8 +4805,13 @@
           cfg.names[i] =
             String(m.name || '')
               .trim()
-              .slice(0, 12) || COLORS[i].name;
+              .slice(0, 12) || COL(i).name;
           net.guests.set(id, m.conn);
+          renderSide();
+          draw();
+        } else if (m.t === 'color' && mode === 'setup') {
+          const i = cfg.owners.indexOf(id);
+          if (i >= 0) setColor(i, +m.k);
           renderSide();
           draw();
         } else if (m.t === 'pick') remotePick(id, +m.to, m.dt);
@@ -4782,6 +4894,8 @@
             death: cfg.death,
             n: cfg.n,
             names: cfg.names,
+            colors: cfg.colors,
+            shift: cfg.shift,
             bots: cfg.bots,
             owners: cfg.owners,
           },
@@ -4992,7 +5106,7 @@
         }
         Object.assign(cfg, st.cfg);
         net.code = st.code;
-        const key = JSON.stringify([st.course, cfg.paper, cfg.cell]);
+        const key = JSON.stringify([st.course, cfg.paper, cfg.cell, cfg.shift]);
         let rebuild = st.mode !== mode;
         if (key !== net.courseKey) {
           net.courseKey = key;

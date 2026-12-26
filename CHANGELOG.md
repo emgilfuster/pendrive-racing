@@ -7,6 +7,15 @@ and version numbers follow [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- Drivers pick their colour: tap a car on the setup screen (or, online, in the
+  lobby) and choose from nine colours. Three new ones join the six: brown,
+  teal and plum. A colour another driver has is greyed out, and online the
+  host settles who gets a colour, so no two cars ever share one.
+- Each race slides the paper by a random amount, so the tiles sit differently
+  against the course and the best lines round each curve change from race to
+  race. On squares and hexagons the slide is a random point in one cell of
+  the lattice; the tilings, which have no cells, slide by up to a tile's
+  width either way. Online, every player gets the same slide.
 - A minimap: while the view is zoomed in, a small sketch of the course in the
   corner shows the race line and a dot for each car. A tap folds it away (and
   back); the choice is remembered on that device.
