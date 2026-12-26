@@ -141,8 +141,8 @@ to open during an online game.
   cross marks a move that would hit a wall.
 - **Touch:** tap a circle to select it (the line to it lights up), then tap it
   again to go. Or use the **touch controls** in the corner: its buttons are laid out
-  like the circles around your car. Tap one to select, tap it again or press
-  "go" to drive.
+  like the circles around your car, each with an arrow pointing the way that
+  move goes. Tap one to select, tap it again or press "go" to drive.
 - **Keyboard:** each circle shows its key. Keys follow the direction of the
   option: `Q W E / A D / Z X C` like a compass. The numpad works
   too. On the tiling papers some options get extra letters (`R`, `F`, ...)
@@ -151,8 +151,11 @@ to open during an online game.
   use trackpad pinch / ctrl+scroll to zoom and scroll or drag to move. The
   `−` `+` buttons zoom, `map` shows the whole page, and `⌖` goes back to
   following the driver. Each new turn follows the driver again.
-- **Small screens:** the view zooms in as close as it can while still showing
-  all your options.
+- **Small screens:** the view zooms in on the driver's options, but never
+  closer than about 11 tiles across on a phone (8 on a laptop), so slow cars
+  still see the road ahead. While zoomed in, a small **minimap** in the
+  corner shows the whole course with a dot for each car; tap it to fold it
+  away, and tap "map ▸" to bring it back.
 - **Esc** or the **☰** button opens the pause menu: resume, redo this round's
   picks, restart, or exit to setup.
 - **Fast replay:** when the race is over, **▶ fast replay** in the results

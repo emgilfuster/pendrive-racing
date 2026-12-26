@@ -549,6 +549,35 @@
         font-size: 26px;
         letter-spacing: 5px;
       }
+      #mini {
+        display: none;
+        position: absolute;
+        left: 8px;
+        top: 8px;
+        z-index: 2;
+        padding: 3px;
+        background: rgba(253, 252, 247, 0.85);
+        border: 1px solid rgba(28, 63, 170, 0.35);
+        border-radius: 6px;
+        cursor: pointer;
+        line-height: 0;
+      }
+      #mini.on {
+        display: block;
+      }
+      #mini span {
+        display: none;
+        font-size: 13px;
+        line-height: 18px;
+        padding: 0 4px;
+        color: #1c3faa;
+      }
+      #mini.shut canvas {
+        display: none;
+      }
+      #mini.shut span {
+        display: block;
+      }
       #pad {
         display: none;
         position: absolute;
@@ -577,16 +606,9 @@
       #pad .k.sel {
         color: #fff;
       }
-      #pad .k.kc {
-        font:
-          500 24px system-ui,
-          -apple-system,
-          'SF Pro Text',
-          Roboto,
-          'Segoe UI',
-          'Helvetica Neue',
-          Arial,
-          sans-serif;
+      #pad .k .arr {
+        display: inline-block;
+        pointer-events: none;
       }
       #pad .k.bad::after {
         content: '✗';
@@ -667,6 +689,10 @@
     <div id="stage">
       <canvas id="cv"></canvas>
       <div id="pad"></div>
+      <div id="mini" title="the whole course (tap to fold away)">
+        <canvas></canvas>
+        <span>map ▸</span>
+      </div>
     </div>
     <aside id="side"></aside>
     <div id="menu"></div>
@@ -2329,7 +2355,8 @@
         return { x: h.x + (B.x - h.x) * e, y: h.y + (B.y - h.y) * e };
       }
 
-      const MAXZ = () => (COARSE ? 64 : 44) / cfg.cell; // css px per page square, zoomed in all the way
+      const MAXZ = () => (COARSE ? 52 : 44) / cfg.cell; // css px per page square, zoomed in all the way
+      const MINVIEW = () => (COARSE ? 11 : 8); // the zoomed-in view shows at least this many tiles across
       function viewRect() {
         // the part of the canvas the move pad does not cover
         const pd = $('#pad');
@@ -2356,6 +2383,10 @@
         y0 -= pad;
         x1 += pad;
         y1 += pad;
+        // never closer than MINVIEW squares across, so slow cars still see the road ahead
+        const mv = MINVIEW() * cfg.cell;
+        if (x1 - x0 < mv) [x0, x1] = [(x0 + x1 - mv) / 2, (x0 + x1 + mv) / 2];
+        if (y1 - y0 < mv) [y0, y1] = [(y0 + y1 - mv) / 2, (y0 + y1 + mv) / 2];
         const v = viewRect(),
           s = Math.max(fit, Math.min(MAXZ(), v.w / (x1 - x0), v.h / (y1 - y0)));
         return {
@@ -2585,7 +2616,56 @@
           }
           g.globalAlpha = 1;
         }
+        drawMini();
       }
+      /* The minimap: while the view is zoomed in, a small sketch of the whole course in a corner,
+         just the race line and a dot per car. A tap folds it away (remembered on this device). */
+      var miniOpen = localStorage.getItem('nbr_mini') !== '0'; // var: draw() may run before this line
+      function drawMini() {
+        const el = $('#mini'),
+          show = mode === 'race' && track && cam && cam.s > fit * dpr * 1.25;
+        el.className = show ? (miniOpen ? 'on' : 'on shut') : '';
+        if (!show || !miniOpen) return;
+        const c = el.querySelector('canvas'),
+          k = Math.min(132 / W, 84 / H),
+          w = Math.round(W * k),
+          h = Math.round(H * k);
+        if (c.width !== Math.round(w * dpr) || c.height !== Math.round(h * dpr)) {
+          c.width = Math.round(w * dpr);
+          c.height = Math.round(h * dpr);
+          c.style.width = w + 'px';
+          c.style.height = h + 'px';
+        }
+        const g = c.getContext('2d');
+        g.setTransform(1, 0, 0, 1, 0, 0);
+        g.clearRect(0, 0, c.width, c.height);
+        g.setTransform(k * dpr, 0, 0, k * dpr, 0, 0);
+        g.strokeStyle = INK;
+        g.globalAlpha = 0.55;
+        g.lineWidth = 2 / k;
+        g.lineJoin = 'round';
+        g.beginPath();
+        track.pts.forEach((p, i) => (i ? g.lineTo(p.x, p.y) : g.moveTo(p.x, p.y)));
+        g.closePath();
+        g.stroke();
+        g.globalAlpha = 1;
+        for (const car of cars) {
+          if (car.finished) continue;
+          const P = replay ? replayCar(car.i) : carPos(car);
+          g.beginPath();
+          g.arc(P.x, P.y, 3.6 / k, 0, 7);
+          g.fillStyle = COLORS[car.i].c;
+          g.fill();
+          g.lineWidth = 1 / k;
+          g.strokeStyle = '#fdfcf7';
+          g.stroke();
+        }
+      }
+      $('#mini').addEventListener('click', () => {
+        miniOpen = !miniOpen;
+        localStorage.setItem('nbr_mini', miniOpen ? '1' : '0');
+        drawMini();
+      });
 
       function resize() {
         const st = $('#stage');
@@ -4062,13 +4142,15 @@
           y1 = Math.max(...pos.map((p) => p[1]));
         let h = '';
         cands.forEach((o, k) => {
-          const lab = !BD.lattice
-              ? o.key.toUpperCase()
-              : o.t !== cands.aim
-                ? ARROWS[((Math.round(dir(o) / (Math.PI / 4)) % 8) + 8) % 8]
-                : '•',
+          const lab =
+              o.t === cands.aim
+                ? '•'
+                : BD.lattice
+                  ? ARROWS[((Math.round(dir(o) / (Math.PI / 4)) % 8) + 8) % 8]
+                  : // tiling papers: an arrow turned to point exactly where the move goes
+                    `<span class="arr" style="transform:rotate(${dir(o).toFixed(3)}rad)">→</span>`,
             sel = hover === o;
-          h += `<button class="k ${sel ? 'sel' : ''} ${o.bad ? 'bad' : ''} ${BD.lattice ? '' : 'kc'}" data-act="pad" data-i="${k}" style="left:${pos[k][0] - x0}px;top:${pos[k][1] - y0}px;width:${B}px;height:${B}px;line-height:${B - 4}px;border-color:${col};${sel ? 'background:' + col : ''}">${lab}</button>`;
+          h += `<button class="k ${sel ? 'sel' : ''} ${o.bad ? 'bad' : ''}" data-act="pad" data-i="${k}" style="left:${pos[k][0] - x0}px;top:${pos[k][1] - y0}px;width:${B}px;height:${B}px;line-height:${B - 4}px;border-color:${col};${sel ? 'background:' + col : ''}">${lab}</button>`;
         });
         h += `<button class="go" data-act="padgo" ${hover ? '' : 'disabled'}>${hover ? 'go ✓' : 'pick a direction'}</button>`;
         el.style.width = Math.max(186, x1 - x0 + B) + 'px';

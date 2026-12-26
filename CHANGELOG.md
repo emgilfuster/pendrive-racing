@@ -6,7 +6,16 @@ and version numbers follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- A minimap: while the view is zoomed in, a small sketch of the course in the
+  corner shows the race line and a dot for each car. A tap folds it away (and
+  back); the choice is remembered on that device.
+
 ### Changed
+- Phones zoom in less: the view always shows at least about 11 tiles across
+  (8 on a laptop), so slow cars still see the road ahead.
+- On the tiling papers the touch-control buttons show arrows pointing the
+  way each move goes, instead of keyboard letters.
 - New car colours: red, orange, sky blue, green, magenta and black. Each
   stands out against the paper (the old yellow barely did), against the blue
   ink of the road and doodles, and against the other cars.
