@@ -616,6 +616,12 @@
         left: 50%;
         transform: translateX(-50%);
       }
+      #pad,
+      #pad *,
+      #mini,
+      #mini * {
+        touch-action: none; /* a pinch here zooms the track (see onButtons), never the page */
+      }
       #pad .k {
         position: absolute;
         width: 58px;
@@ -624,7 +630,7 @@
         font-size: 28px;
         line-height: 54px;
         background: rgba(253, 252, 247, 0.9);
-        touch-action: manipulation;
+        touch-action: none;
       }
       #pad .k.sel {
         color: #fff;
@@ -5337,7 +5343,7 @@
         } // first tap: just select
       }
 
-      cv.addEventListener('pointerdown', (e) => {
+      function onDown(e) {
         if (mode === 'editor') {
           const p = evPos(e);
           ed.drawing = true;
@@ -5364,7 +5370,34 @@
             w: toWorld(mid.x, mid.y),
           };
         } else if (gest) gest.tap = false;
-      });
+      }
+      cv.addEventListener('pointerdown', onDown);
+      /* Fingers on the touch controls or the minimap: one finger works the buttons, but as soon as
+         two fingers are down (both there, or one there and one on the track) it is a pinch or drag
+         of the track, exactly as if the buttons were not there. They never zoom the page itself, so
+         the buttons keep their place and size. */
+      const onButtons = new Map(); // fingers down on the buttons, not yet part of a pinch
+      for (const el of [$('#pad'), $('#mini')]) {
+        el.addEventListener('pointerdown', (e) => {
+          if (mode !== 'race' || e.pointerType === 'mouse') return;
+          onButtons.set(e.pointerId, e);
+          if (ptrs.size + onButtons.size < 2) return;
+          for (const f of onButtons.values()) onDown(f); // hand them to the track
+          onButtons.clear();
+          if (gest) gest.tap = false;
+        });
+        const lift = (e) => onButtons.delete(e.pointerId);
+        el.addEventListener('pointerup', lift);
+        el.addEventListener('pointercancel', lift);
+      }
+      // Safari's own pinch-to-zoom of the page, started over the buttons
+      document.addEventListener(
+        'gesturestart',
+        (e) => {
+          if (e.target.closest && e.target.closest('#pad, #mini')) e.preventDefault();
+        },
+        { passive: false },
+      );
       cv.addEventListener('pointermove', (e) => {
         if (mode === 'editor') {
           if (ed.drawing) {

@@ -33,6 +33,9 @@ and version numbers follow [Semantic Versioning](https://semver.org/).
   Where the tiles are too big for a tree (2× tiles), trees stay doodles.
 
 ### Fixed
+- Pinching over the touch controls zoomed the whole page, pushing the buttons
+  off screen with no clear way back. A pinch there now zooms the track, as it
+  would anywhere else, and the buttons keep their place and size.
 - On phones held upright the touch controls showed at the bottom right on a
   race's first turn and jumped to the middle at the first tap; they now start
   in the middle.
